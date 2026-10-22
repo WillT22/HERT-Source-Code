@@ -1,99 +1,51 @@
 #include "PhysicsList.hh"
-#include "G4ParticleTypes.hh"
-#include "G4DecayPhysics.hh"
+#include "G4SystemOfUnits.hh"
+
+// EM options for replacement
 #include "G4EmStandardPhysics_option1.hh"
 #include "G4EmStandardPhysics_option2.hh"
 #include "G4EmStandardPhysics_option4.hh"
-#include "G4EmStandardPhysics.hh"
-#include "G4EmExtraPhysics.hh"
-#include "G4SystemOfUnits.hh"
 
-// --- Added Hadronic and HP Includes ---
-#include "G4HadronPhysicsQGSP_BIC_HP.hh"
-#include "G4HadronElasticPhysicsHP.hh"
-#include "G4StoppingPhysics.hh"
-#include "G4IonBinaryCascadePhysics.hh"
+// Additional physics modules
 #include "G4RadioactiveDecayPhysics.hh"
-#include "G4NeutronTrackingCut.hh"
+#include "G4IonBinaryCascadePhysics.hh"
 
-
-PhysicsList::PhysicsList(): G4VModularPhysicsList()
+PhysicsList::PhysicsList() : QGSP_BIC_HP()
 {
-    // Particles
-    particleList = new G4DecayPhysics("decays");
+    // The base class QGSP_BIC_HP automatically registers:
+    // G4DecayPhysics, G4EmExtraPhysics, G4HadronElasticPhysicsHP, 
+    // G4StoppingPhysics, G4HadronPhysicsQGSP_BIC_HP, and G4NeutronTrackingCut.
 
-    // EM physics (Enforcing Option 4)
-    emPhysicsList = new G4EmStandardPhysics_option4();
-    
-    // Hadronic physics (QGSP_BIC_HP and required companions)
-    hadronPhys.push_back(new G4RadioactiveDecayPhysics());
-    hadronPhys.push_back(new G4IonBinaryCascadePhysics());
-    hadronPhys.push_back(new G4EmExtraPhysics());
-    hadronPhys.push_back(new G4HadronElasticPhysicsHP());
-    hadronPhys.push_back(new G4StoppingPhysics());
-    hadronPhys.push_back(new G4HadronPhysicsQGSP_BIC_HP());
-    hadronPhys.push_back(new G4NeutronTrackingCut());
+    // 1. Replace standard EM physics with high-precision Option 4
+    ReplacePhysics(new G4EmStandardPhysics_option4());
+
+    // 2. Replace default ion physics with Binary Cascade for SEP heavy ions
+    ReplacePhysics(new G4IonBinaryCascadePhysics());
+
+    // 3. Register radioactive decay (required for your Sr-90 laboratory calibration)
+    RegisterPhysics(new G4RadioactiveDecayPhysics());
 }
 
 PhysicsList::~PhysicsList()
 {
-    delete particleList;
-    delete emPhysicsList;
-    
-    // Clean up hadronic physics list memory
-    for(size_t i=0; i<hadronPhys.size(); i++) {
-        delete hadronPhys[i];
-    }
-    hadronPhys.clear();
-}
-
-void PhysicsList::ConstructParticle()
-{
-    // In this method, static member functions should be called
-    // for all particles which you want to use.
-    particleList->ConstructParticle();
-}
-
-void PhysicsList::ConstructProcess()
-{
-    // Define transportation process
-    AddTransportation();
-    
-    // Construct EM and Particle processes
-    emPhysicsList->ConstructProcess();
-    particleList->ConstructProcess();
-    
-    // Construct Hadronic processes
-    for(size_t i=0; i<hadronPhys.size(); i++) {
-        hadronPhys[i]->ConstructProcess();
-    }
+    // Left completely empty. 
+    // QGSP_BIC_HP and G4VModularPhysicsList automatically delete all registered modules.
 }
 
 void PhysicsList::SetCuts()
 {
-    // Suppress error messages even in case e/gamma/proton do not exist            
+    // Suppress verbosity during cut assignment          
     G4int temp = GetVerboseLevel();                                                
-    SetVerboseLevel(0);                                                           
+    SetVerboseLevel(0);                                                            
     
-    SetCutValue(0.1*mm, "electron");
+    // Set proton cut to 0 to ensure all secondary recoil protons are tracked
+    SetCutValue(0.0, "proton");
 
-    // Retrieve verbose level
+    // Set electron, positron, and gamma cuts to 10 micrometers (0.01 mm).
+    SetCutValue(0.01 * mm, "electron");
+    SetCutValue(0.01 * mm, "e+");
+    SetCutValue(0.01 * mm, "gamma");
+
+    // Restore original verbosity level
     SetVerboseLevel(temp);  
-}
-
-void PhysicsList::AddPhysicsList(const G4String& name)
-{
-   if (name == "G4standard_exp") {
-    delete emPhysicsList;
-    emPhysicsList = new G4EmStandardPhysics_option2();
-
-  } else if (name == "G4standard_fast") {
-    delete emPhysicsList;
-    emPhysicsList = new G4EmStandardPhysics_option1();
-  }  
-}
-
-void PhysicsList::SetStandardList(G4bool flagHP, G4bool glauber)
-{
-    // Left empty as per your original file, initialization is now handled in the constructor
 }
