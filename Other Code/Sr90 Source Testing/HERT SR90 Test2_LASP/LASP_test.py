@@ -4,6 +4,9 @@ import numpy as np
 import scipy.io
 import matplotlib.pyplot as plt
 import pandas as pd
+import scipy.constants as sc
+from scipy.special import gamma
+import scipy.integrate as integrate
 from scipy.io import loadmat
 
 FONT_SIZE = 20
@@ -18,15 +21,63 @@ plt.rcParams.update({
     'legend.markerscale': 1.0
 })
 
+
+#%% Creating and Calculating Geometric Factors and Scale Factor for each insturment
+# Data extracted and stripped of units/symbols (approximate values like ~40.5 are set to 40.5, equations like 11.47-3.47 are set to 8)
+Inst_data = {
+    'HERT': [33.0, 18.0, 1.80, 6.00, 6.40, 6.559],
+    'REPTile': [52.0, 1.80, 1.80, 3.70, 4.00, 4.159],
+    'REPTile-2': [51.0, 1.80, 1.80, 3.70, 4.05, 4.209],
+    'MEET': [76.0, 0.60, 0.60, 0.80, 0.90, 1.059],
+    'REPTile-3': [102.0, 2.00, 1.626, 1.50, 2.00, 2.159]
+}
+
+# Row indices with units strictly in the titles
+index_labels = [
+    'FOV (deg)',
+    'First tooth inner dia a (cm)',
+    'Last tooth inner dia b (cm)',
+    'Collimator length l (cm)',
+    'Dist D1 to outer face (cm)',
+    'Dist to source l* (cm)'
+]
+
+# Create the DataFrame
+Inst_info = pd.DataFrame(Inst_data, index=index_labels)
+
+# Create source parameters
+source_diameter = 0.3 # cm
+source_radius = source_diameter / 2 # cm
+source_area = np.pi * source_radius**2 # cm^2
+
+# Calculate the geometric factor for each instrument in cm^2 sr
+a = Inst_info.loc['Last tooth inner dia b (cm)'] / 2.0
+l = Inst_info.loc['Dist to source l* (cm)']
+term1 = (l**2 + source_radius**2 + a**2)
+term2 = np.sqrt(term1**2 - 4 * (source_radius**2) * (a**2))
+Inst_info.loc['Geometric Factor (cm^2 sr)'] = (np.pi**2 / 2) * (term1 - term2)
+
+# Calculate the geometric efficiency for each instrument
+Inst_info.loc['Geometric Efficiency'] = Inst_info.loc['Geometric Factor (cm^2 sr)'] / source_area / (4 * np.pi)
+
+# Calculate the scale factor for each instrument
+Inst_info.loc['Scale Factor'] = 1 / Inst_info.loc['Geometric Efficiency']
+
+# Calculate the relative scale factor (to HERT) for each instrument
+Inst_info.loc['Relative Scale Factor'] = Inst_info.loc['Scale Factor']['HERT'] / Inst_info.loc['Scale Factor']
+
 #%% Import effective energies for DART Be window
 # Load MAT file
-mat_path = r"C:\Users\Will\Box\HERT_Box\Matlab Main\Result\DARTmod_ISO\DARTmod_ISO_new.mat"
+mat_path = r"C:\Users\wzt0020\Box\HERT_Box\Sr90 Testing\HERT SR90 Test2_LASP\DARTBe_Results_1000_new.mat"
+#mat_path = r"C:\Users\wzt0020\Box\HERT_Box\Sr90 Testing\HERT SR90 Test2_LASP\DARTBe_Results_1000_025.mat"
 mat_data = loadmat(mat_path)
 
 # Extract 1D vectors
 energy_edges = mat_data['energy_edges'].squeeze()
 energy_midpoints = mat_data['energy_midpoints'].squeeze()
 energy_channels = mat_data['energy_channels'].squeeze()
+detector_efficiency = mat_data['detector_efficiency'].squeeze()
+detector_efficiency[np.isnan(detector_efficiency)] = 0
 
 E_eff_DART = mat_data['E_eff'].squeeze()
 differences = np.diff(E_eff_DART)
@@ -39,20 +90,34 @@ except IndexError:
 
 
 # Extract geometric factor as guaranteed 2D matrix
-geo_factor_LASP = np.atleast_2d(mat_data['geo_EC'])
-geo_factor_LASP[np.isnan(geo_factor_LASP)] = 0
-geo_factor_total_LASP = np.sum(geo_factor_LASP, axis=0)
+channel_efficiency_LASP = np.atleast_2d(mat_data['geo_EC'])
+channel_efficiency_LASP[np.isnan(channel_efficiency_LASP)] = 0
+channel_efficiency_total_LASP = np.sum(channel_efficiency_LASP, axis=0)
 
-bins_LASP = geo_factor_LASP.shape[-1]
+bins_LASP = channel_efficiency_LASP.shape[-1]
 bin_width = np.diff(energy_edges)
+
+del mat_data  # Clean up memory
+
+# Plot detector efficiency
+plt.figure(figsize=(12, 6))
+for detector in range(detector_efficiency.shape[0]):
+    plt.plot(energy_midpoints, detector_efficiency[detector, :], label=f'Detector {detector + 1}', linewidth=2)
+plt.xlim(0, 2.5)
+plt.xlabel("Kinetic Energy (MeV)")
+plt.ylabel("Detector Efficiency")
+plt.title("Detector Efficiency for DART Be Window w/ 0.25 MeV Threshold")
+plt.legend(fontsize=16)
+plt.show()
+
 
 #%% Import LASP test2 data and plot
 # Load the file
-mat_ctrl = scipy.io.loadmat(r"C:\Users\Will\Box\HERT_Box\Sr90 Testing\HERT SR90 Test2_LASP\HERTSR90Test2_CTRL.mat")
-mat = scipy.io.loadmat(r"C:\Users\Will\Box\HERT_Box\Sr90 Testing\HERT SR90 Test2_LASP\HERTSR90Test2.mat")
+mat_ctrl = scipy.io.loadmat(r"C:\Users\wzt0020\Box\HERT_Box\Sr90 Testing\HERT SR90 Test2_LASP\HERTSR90Test2_CTRL.mat")
+mat = scipy.io.loadmat(r"C:\Users\wzt0020\Box\HERT_Box\Sr90 Testing\HERT SR90 Test2_LASP\HERTSR90Test2.mat")
 
 # Flatten the (130, 1) matrix into a 1D 130-element array
-dt = 10
+dt = 300
 counts_ctrl = mat_ctrl['SummedBinCounts'].flatten()
 counts_raw = mat['SummedBinCounts'].flatten()
 
@@ -69,22 +134,28 @@ test_detector_counts_raw_error = np.sqrt(test_detector_counts_raw)
 test_detector_countrate_raw = test_detector_counts_raw / dt
 test_detector_countrate_raw_error = test_detector_counts_raw_error / dt
 
-test_EC_countrate_ctrl = counts_ctrl[:41]            # First 41 bins are energy channel counts per second
-test_detector_countrate_ctrl = counts_ctrl[-(2+8):-2]  # Bins 121–128 are counts per detector
+
+test_EC_counts_ctrl = counts_ctrl[:41]            # First 41 bins are energy channel counts per second
+test_detector_counts_ctrl = counts_ctrl[-(2+8):-2]  # Bins 121–128 are counts per detector
 duration_ctrl = counts_ctrl[-1]                       # Last index is test time in seconds
 
-#test_EC_countrate = test_EC_countrate_raw - test_EC_countrate_ctrl
-test_EC_countrate = test_EC_countrate_raw
+test_EC_counts_ctrl_error = np.sqrt(test_EC_counts_ctrl)
+test_EC_countrate_ctrl = test_EC_counts_ctrl / dt
+test_EC_countrate_ctrl_error = test_EC_counts_ctrl_error / dt
+
+test_detector_counts_ctrl_error = np.sqrt(test_detector_counts_ctrl)
+test_detector_countrate_ctrl = test_detector_counts_ctrl / dt
+test_detector_countrate_ctrl_error = test_detector_counts_ctrl_error / dt
+
+test_EC_countrate = (test_EC_counts_raw - test_EC_counts_ctrl) / dt
 test_EC_countrate[test_EC_countrate<0] = 0
-test_EC_countrate_error = test_EC_countrate_raw_error
+test_EC_countrate_error = np.sqrt(test_EC_counts_raw_error**2 + test_EC_counts_ctrl_error**2) / dt
 
-#test_detector_countrate = test_detector_counts_raw - test_detector_counts_ctrl
-test_detector_countrate = test_detector_countrate_raw
+test_detector_countrate = (test_detector_counts_raw - test_detector_counts_ctrl) / dt
 test_detector_countrate[test_detector_countrate<0] = 0
-test_detector_countrate_error = test_detector_countrate_raw_error
+test_detector_countrate_error = np.sqrt(test_detector_counts_raw_error**2 + test_detector_counts_ctrl_error**2) / dt
 
-total_countrate_test = np.sum(test_detector_countrate)
-print('Total count rate for test:', total_countrate_test)
+print('Total count rate for test:', test_detector_countrate[0])
 
 
 # Plot count rate for detectors
@@ -161,30 +232,151 @@ plt.show()
 #%%
 '''
 
+        FERMI'S THEORY OF BETA DECAY SPECTRUM GENERATION
+
+'''
+
+#%% Fermi's Theory of Beta Decay
+def fermi_theory(KE, Emax, Z, A, first_forbidden):
+    """
+    Calculates the Fermi theory prediction for the beta decay spectrum.
+
+    Args:
+        KE (numpy.ndarray): 1D array of kinetic energy range (MeV).
+        Emax (float): Endpoint energy (MeV).  Maximum kinetic energy of the emitted beta particle.
+        Z (int): Atomic number of the daughter nucleus.
+        A (int): Atomic mass number of the daughter nucleus.
+        first_forbidden (float): First forbidden shape factor coefficient (dimensionless, experimentally determined).
+            Used to correct the spectrum shape for forbidden transitions.
+
+    Returns:
+        tuple:
+            - N (numpy.ndarray): 1D array of the probability distribution as a function of KE.
+              Has the same shape as KE.  Values are NaN where KE > Emax.
+            - debug_vars (dict): A dictionary containing all local variables calculated within the function,
+              useful for debugging and analysis.
+    """
+    # Electron mass in MeV:  Conversion from kg*m^2/s^2 (Joules) to MeV.
+    e_E0 = sc.electron_mass * sc.c**2 / (sc.electron_volt * 1e6)
+
+    N = np.zeros_like(KE)  # Initialize N with NaN values, same shape as KE.
+
+    # Create a boolean mask for valid KE values.
+    valid_ke_mask = (KE > 0) & (KE <= Emax)
+    KE_valid = KE[valid_ke_mask]
+
+    # Calculate values only for valid KE
+    p = np.sqrt((KE_valid + e_E0)**2 - e_E0**2) / sc.c # Relativistic momentum of the electron.
+    E = KE_valid + e_E0**2 # Relativistic energy of the electron.
+    
+    alpha = 1/137 # Fine-structure constant (dimensionless).
+    S = np.sqrt(1 - alpha**2 * Z**2) # Relativistic correction factor.
+    R = 1.2E-15 * A**(1/3) # Nuclear radius (meters).  Empirical formula.
+    g = R / sc.hbar # dimensionless
+    eta = (alpha * Z * E) / (p * sc.c) # Coulomb parameter (dimensionless).
+
+    gamma_top = gamma(S + 1j * eta)
+    gamma_bot = gamma(2 * S + 1)
+    gamma_ratio = (gamma_top / gamma_bot)**2 # Fermi function related term.
+
+    F = 2 * (1 + S) * (2 * p * g)**(2 * S - 2) * np.exp(sc.pi * eta) * (gamma_ratio * np.conj(gamma_ratio)) # Fermi function (dimensionless).
+    #  Describes the Coulomb interaction between the emitted electron and the daughter nucleus.
+
+    shape_factor = 1 + first_forbidden * E # Shape factor (dimensionless).
+    #  Corrects the spectrum for first-forbidden transition
+
+    N[valid_ke_mask] = p * E * (Emax - KE_valid)**2 * F * shape_factor
+    #  Calculates the Fermi theory prediction for the beta spectrum.
+    
+    # Normalize N so that the integral over the valid KE range is 1
+    integral_N = integrate.trapezoid(N[valid_ke_mask], KE_valid)  # Integrate only over valid KE
+    N[valid_ke_mask] /= integral_N
+
+    # Store local variables in a dictionary for debugging
+    debug_vars = {'N': N, 'p': p, 'E': E, 'S': S, 'R': R, 'g': g, 'eta': eta, 
+                  'gamma_ratio': gamma_ratio, 'Fermi': F, 'shape_factor': shape_factor, 'norm': integral_N}
+
+    return N, debug_vars  # Return the dictionary
+
+#%% Generate spectra
+Beta_theory = {} # Dictionary to hold generated spectra data
+
+# Create electron kinetic energy range
+Beta_theory['KE'] = energy_midpoints
+
+# Find probability distribution for Sr90 decay
+Beta_theory['Sr90'], Beta_theory['sr90_debug_vars'] = fermi_theory(Beta_theory['KE'], 0.5459, 38, 90, -54E-3)
+# Find probability distribution for Y90 decay
+Beta_theory['Y90'], Beta_theory['y90_debug_vars'] = fermi_theory(Beta_theory['KE'], 2.2785, 39, 90, -7.2E-3)
+
+Beta_theory['combined_spectrum'] = Beta_theory['Sr90'] + Beta_theory['Y90']
+
+# Normalize probabilities according to combined spectrum
+Beta_theory['norm_combined'] = integrate.trapezoid(Beta_theory['combined_spectrum'], Beta_theory['KE'])
+
+Beta_theory['Sr90_normalized'] = Beta_theory['Sr90'] / Beta_theory['norm_combined'] 
+Beta_theory['Y90_normalized'] = Beta_theory['Y90'] / Beta_theory['norm_combined'] 
+Beta_theory['combined_normalized'] = Beta_theory['combined_spectrum'] / Beta_theory['norm_combined']
+
+Beta_theory['Sr90_mean'] = np.sum(Beta_theory['KE'] * Beta_theory['Sr90']) / np.sum(Beta_theory['Sr90'])
+Beta_theory['Sr90_mean_diff'] = np.abs((Beta_theory['Sr90_mean'] - 0.196) / 0.196) * 100
+Beta_theory['Y90_mean'] = np.sum(Beta_theory['KE'] * Beta_theory['Y90']) / np.sum(Beta_theory['Y90'])
+Beta_theory['Y90_mean_diff'] = np.abs((Beta_theory['Y90_mean'] - 0.933) / 0.933) * 100
+
+
+# Plot Sr90 and Y90
+fig, ax = plt.subplots(figsize=(14, 4))
+
+Sr90_scatter = ax.scatter(Beta_theory['KE'], Beta_theory['Sr90'], label=r"Sr$^{90}$", color='C9')
+Y90_scatter = ax.scatter(Beta_theory['KE'], Beta_theory['Y90'], label=r"Y$^{90}$", color='C4')
+
+# Plot the sum, making it more prominent
+combined_scatter = ax.scatter(Beta_theory['KE'], Beta_theory['combined_spectrum'], label="Combined", color='C1')
+
+ax.set_xlim(0, 2.3)
+plt.ylim(10**-2,10**1)
+plt.yscale('log')
+ax.set_xlabel("Kinetic Energy (MeV)")
+ax.set_ylabel(f"Probability Distribution\n(Log Scale)", labelpad=6)
+#ax.set_yticklabels([])
+ax.set_title(r"Relative Beta Decay Spectra Contributions of Sr$^{90}$ and Y$^{90}$")
+plt.grid(True)
+
+# Add vertical lines for mean energies
+#plt.axvline(x=0.196, color='C9', linestyle='--', linewidth=3, label=r'Sr$^{90}$ Mean: 0.196 MeV')
+#plt.axvline(x=0.933, color='C4', linestyle='--', linewidth=3, label=r'$Y^{90}$ Mean: 0.933 MeV')
+ax.legend(loc='upper right')
+plt.show()
+
+#%%
+'''
+
         IMPORT THEORETICAL LASP BETA SPECTRUM DATA
 
 '''
 
 #%% Import LASP spectra
 LASP_spectrum = {} # Dictionary to hold LASP data
-LASP_spectrum['csv_data'] = np.genfromtxt('C:/Users/Will/Box/HERT_Box/Sr90 Testing/Sr90Y90.csv', delimiter=',', filling_values=0)
+LASP_spectrum['csv_data'] = np.genfromtxt('C:/Users/wzt0020/Box/HERT_Box/Sr90 Testing/Sr90Y90.csv', delimiter=',', filling_values=0)
 
 # Original CSV Data (0.02 MeV bins)
 LASP_spectrum['KE_orig'] = LASP_spectrum['csv_data'][:, 0]
-LASP_spectrum['Sr90_CR_orig'] = LASP_spectrum['csv_data'][:, 1]
-LASP_spectrum['Y90_CR_orig'] = LASP_spectrum['csv_data'][:, 2]
-LASP_spectrum['combined_CR_orig'] = LASP_spectrum['csv_data'][:, 3]
+LASP_spectrum['Sr90_flux_orig'] = LASP_spectrum['csv_data'][:, 1]
+LASP_spectrum['Y90_flux_orig'] = LASP_spectrum['csv_data'][:, 2]
+LASP_spectrum['combined_flux_orig'] = LASP_spectrum['csv_data'][:, 3]
 
-# Divide by original energy bin width (0.02) to get differential flux
-LASP_spectrum['Sr90_flux_orig'] = LASP_spectrum['Sr90_CR_orig'] / 0.02
-LASP_spectrum['Y90_flux_orig'] = LASP_spectrum['Y90_CR_orig'] / 0.02
-LASP_spectrum['combined_flux_orig'] = LASP_spectrum['combined_CR_orig'] / 0.02
+total_counts_LASP = np.sum(LASP_spectrum['combined_flux_orig'])
+LASP_norm_factor = integrate.trapezoid(LASP_spectrum['combined_flux_orig'], LASP_spectrum['KE_orig'])
+
+LASP_spectrum['Sr90_flux_norm'] = LASP_spectrum['Sr90_flux_orig']/total_counts_LASP
+LASP_spectrum['Y90_flux_norm'] = LASP_spectrum['Y90_flux_orig']/total_counts_LASP
+LASP_spectrum['combined_flux_norm'] = LASP_spectrum['combined_flux_orig']/total_counts_LASP
 
 #%% Interpolate onto new logarithmic midpoints
 LASP_spectrum['combined_flux_interp'] = np.interp(
     energy_midpoints,
     LASP_spectrum['KE_orig'],
-    LASP_spectrum['combined_flux_orig'],
+    LASP_spectrum['combined_flux_norm'],
     left=0.0,
     right=0.0
 )
@@ -192,7 +384,7 @@ LASP_spectrum['combined_flux_interp'] = np.interp(
 LASP_spectrum['Sr90_flux_interp'] = np.interp(
     energy_midpoints,
     LASP_spectrum['KE_orig'],
-    LASP_spectrum['Sr90_flux_orig'],
+    LASP_spectrum['Sr90_flux_norm'],
     left=0.0,
     right=0.0
 )
@@ -200,99 +392,85 @@ LASP_spectrum['Sr90_flux_interp'] = np.interp(
 LASP_spectrum['Y90_flux_interp'] = np.interp(
     energy_midpoints,
     LASP_spectrum['KE_orig'],
-    LASP_spectrum['Y90_flux_orig'],
+    LASP_spectrum['Y90_flux_norm'],
     left=0.0,
     right=0.0
 )
 
-# Multiply by new logarithmic bin_width to get re-binned count rates
-LASP_spectrum['Sr90_CR_interp'] = LASP_spectrum['Sr90_flux_interp'] * bin_width
-LASP_spectrum['Y90_CR_interp'] = LASP_spectrum['Y90_flux_interp'] * bin_width
-LASP_spectrum['combined_CR_interp'] = LASP_spectrum['combined_flux_interp'] * bin_width
-
-#%% Normalize LASP spectra
-total_counts_LASP = np.sum(LASP_spectrum['combined_CR_interp'])
-
-LASP_spectrum['Sr90_CR_norm'] = LASP_spectrum['Sr90_CR_interp'] / total_counts_LASP
-LASP_spectrum['Y90_CR_norm'] = LASP_spectrum['Y90_CR_interp'] / total_counts_LASP
-LASP_spectrum['combined_CR_norm'] = LASP_spectrum['combined_CR_interp'] / total_counts_LASP
-
 #%% Calculate Expected LASP Flux
 lda = np.log(2) / 28.91  # Decay constant for Sr90 in years
+today_count_rate = total_counts_LASP * np.exp(-lda * (2026 - 2010))
 
-REPTile2_r = 4.35 # distance between source and detector center, cm
-REPTile2_detector = 2.0 # detector diameter, cm
-REPTile2_FOV = np.rad2deg(np.atan(REPTile2_detector/2 / REPTile2_r)) # degrees
+LASP_rate_EC = np.zeros(channel_efficiency_LASP.shape[0])
+for channel in range(channel_efficiency_LASP.shape[0]):
+    LASP_rate_EC[channel] = np.sum(channel_efficiency_LASP[channel,:]*Beta_theory['combined_normalized']*bin_width)
 
-HERT_r = 6.3 + 0.15736 # distance between source and detector center, cm
-HERT_detector = 1.8 # detector diameter, cm
-HERT_FOV = np.rad2deg(np.atan(HERT_detector/2 / HERT_r)) # degrees
-directional_scaling = (REPTile2_FOV / HERT_FOV)
-HERT_eff = 0.5307 # Total instrument efficiency
+Beta_scale_factor = 700 # REPtile determined: 700, geometry dependent
+print(f"Beta Decay Theory Scale Factor: {int(Beta_scale_factor)}")
+Beta_theory['Sr90_today'] = Beta_theory['Sr90_normalized'] * Beta_scale_factor
+Beta_theory['Y90_today'] = Beta_theory['Y90_normalized'] * Beta_scale_factor
+Beta_theory['combined_today'] = Beta_theory['combined_normalized'] * Beta_scale_factor
 
-today_count_rate = total_counts_LASP / 2 * np.exp(-lda * (2026 - 2010)) / HERT_eff / directional_scaling # Initial count rate in 2010
-d = 0.15736  # distance between front of collimator and radiation source, cm
-s = 0.3/2  # radius of radiation source, cm
-LASP_today_scale = 2*today_count_rate/(1-np.cos(np.atan(s/(d+6.3))))/(4*np.pi*(d+6.3)**2)
-
-LASP_spectrum['Sr90_today'] = LASP_spectrum['Sr90_CR_norm'] * LASP_today_scale / bin_width
-LASP_spectrum['Y90_today'] = LASP_spectrum['Y90_CR_norm'] * LASP_today_scale / bin_width
-LASP_spectrum['combined_today'] = LASP_spectrum['combined_CR_norm'] * LASP_today_scale / bin_width
+scale_factor = Beta_scale_factor / 0.02 # Khoo2022: 5000, Hogan2024: 20000, energy bin width dependent
+print(f"LASP Scale Factor: {int(scale_factor)}")
+LASP_spectrum['Sr90_today'] = LASP_spectrum['Sr90_flux_interp'] * scale_factor
+LASP_spectrum['Y90_today'] = LASP_spectrum['Y90_flux_interp'] * scale_factor
+LASP_spectrum['combined_today'] = LASP_spectrum['combined_flux_interp'] * scale_factor
 
 # Plot Today scaled Sr90 and Y90
 fig, ax = plt.subplots(figsize=(14, 4)) 
-combined_scatter = ax.scatter(energy_midpoints, LASP_spectrum['combined_today'], label="LASP", color='C2')
+theory_scatter = ax.plot(energy_midpoints, Beta_theory['combined_today'], 
+                        linewidth=5, label=f"Theory x{int(Beta_scale_factor)}", color='C1')
+# theory_throughHERT = ax.plot(energy_midpoints, Beta_theory['combined_today']*channel_efficiency_total_LASP, 
+#                         linestyle='--', linewidth=5, label="HERT Response", color='C1')
+combined_scatter = ax.plot(energy_midpoints, LASP_spectrum['combined_today'],
+                        linewidth=5, label=f"LASP x{int(scale_factor)}", color='C2')
 
 ax.set_xlim(0, 2.5)
 ax.set_xlabel("Kinetic Energy (MeV)")
-ax.set_ylabel(r'Flux ($\# / \text{s } \text{sr } \text{cm}^2 \text{ MeV}$)')
-ax.tick_params(axis='both', which='both', labelsize=14)
+ax.set_ylabel(r'Source Activity ($\# / \text{s} / \text{ MeV}$)')
+ax.tick_params(axis='both', which='both')
 #ax.set_title("Today's LASP Beta Decay Spectra of Sr90 and Y90")
 ax.grid(True)
 
-ax2 = ax.twiny()
-ax2.set_xlim(ax.get_xlim())
-
-# 1. Isolate the effective energies that fit within your data bounds
-valid_E_eff = E_eff_DART[E_eff_DART <= energy_midpoints[-1]]
-
-# 2. SLICE the array to start at Channel 3 (Index 2 in a 0-indexed array)
-valid_E_eff_ch3_up = valid_E_eff[2:]
-
-# 3. Set the tick positions using only the sliced array
-tick_positions = energy_midpoints[np.searchsorted(energy_midpoints, valid_E_eff_ch3_up)]
-ax2.set_xticks(tick_positions)
-
-# 4. Generate the labels, keeping track of the offset channel numbers
-channel_numbers = np.arange(3, 3 + len(valid_E_eff_ch3_up))
-channel_labels = []
-
-for ch in channel_numbers:
-    if ch % 5 == 0:  # Preserving your logic to label every 5th channel
-        channel_labels.append(str(ch))
-    else:
-        channel_labels.append('')
-
-ax2.set_xticklabels(channel_labels)
-ax2.set_xlabel("Channel Number", labelpad=10)
-ax2.tick_params(axis='x', which='major', labelsize=14)
-
-plt.ylim(10**-2,10**3)
+plt.ylim(10**-2,10**5)
 plt.yscale('log')
-major_ticks = 10**np.arange(np.log10(10**-2), np.log10(10**3) + 1)
+major_ticks = 10**np.arange(np.log10(10**-2), np.log10(10**5) + 1)
 ax.set_yticks(major_ticks)
-ax.legend()
+ax.legend(fontsize=20)
 ax.set_title(r"Beta Decay Spectra of Sr$^{90}$ and Y$^{90}$", pad=12)
 plt.show()
 
-#%% Calculate Expected LASP count rates
-LASP_count_rate_EC = np.zeros(geo_factor_LASP.shape[0])
-for channel in range(geo_factor_LASP.shape[0]):
-    LASP_count_rate_EC[channel] = np.sum(geo_factor_LASP[channel,:]*LASP_spectrum['combined_today']*bin_width)
 
+# Plot the geometric response of each instrument to the theoretical spectrum
+# plt.figure(figsize=(14, 4))
+# plt.plot(energy_midpoints, Beta_theory['combined_today']/Inst_info.loc['Scale Factor']['HERT'], label='HERT Response', color='C1', linewidth=5)
+# plt.plot(energy_midpoints, Beta_theory['combined_today']/Inst_info.loc['Scale Factor']['REPTile'], label='REPTile Response', color='C2', linewidth=5)
+# plt.plot(energy_midpoints, Beta_theory['combined_today']/Inst_info.loc['Scale Factor']['REPTile-2'], label='REPTile-2 Response', color='C3', linewidth=5)
+# plt.plot(energy_midpoints, Beta_theory['combined_today']/Inst_info.loc['Scale Factor']['MEET'], label='MEET Response', color='C4', linewidth=5)
+# plt.plot(energy_midpoints, Beta_theory['combined_today']/Inst_info.loc['Scale Factor']['REPTile-3'], label='REPTile-3 Response', color='C5', linewidth=5)
+# plt.scatter(energy_midpoints, LASP_spectrum['combined_today'], linewidth=5, label=f"LASP x{int(scale_factor)}", color='C3')
+# plt.xlim(0, 2.5)
+# plt.ylim(10**-2, 10**3)
+# plt.yscale('log')
+# plt.xlabel("Kinetic Energy (MeV)")
+# plt.ylabel(f"Probability Distribution\n(Log Scale)", labelpad=6)
+# plt.legend(loc='upper right')
+# plt.title(r"Geometric Response of Instruments to Theoretical Beta Decay Spectrum")
+# plt.grid(True)
+# plt.show()
+
+#%% Calculate Expected LASP count rates
+LASP_count_rate_EC = np.zeros(channel_efficiency_LASP.shape[0])
+for channel in range(channel_efficiency_LASP.shape[0]):
+    LASP_count_rate_EC[channel] = np.sum(channel_efficiency_LASP[channel,:]*LASP_spectrum['combined_today']*bin_width)
+
+print(f"Total Count Rate: {int(np.ceil(np.sum(LASP_count_rate_EC)))} #/s")
+
+end_channel = 26
 # Plot expected count rates
 fig, ax = plt.subplots(figsize=(16, 3))
-count_rate_scatter = ax.scatter(E_eff_DART, LASP_count_rate_EC, color='C2', s=60)
+count_rate_scatter = ax.scatter(E_eff_DART[:end_channel], LASP_count_rate_EC[:end_channel], color='C2', s=60)
 ax.set_xlim(0, 2.2)
 ax.set_xlabel("Kinetic Energy (MeV)")
 ax.set_ylabel("Count Rate (#/s)")
@@ -302,16 +480,16 @@ ax.grid(True)
 ax2 = ax.twiny()
 ax2.set_xlim(ax.get_xlim())
 channel_indices = np.arange(1, len(E_eff_DART) + 1)
-ax2.set_xticks(energy_midpoints[np.searchsorted(energy_midpoints, E_eff_DART[E_eff_DART <= energy_midpoints[-1]])])
-channel_labels = [''] * len(E_eff_DART[E_eff_DART <= energy_midpoints[-1]])
-for i in range(len(E_eff_DART[E_eff_DART <= energy_midpoints[-1]])):
+ax2.set_xticks(energy_midpoints[np.searchsorted(energy_midpoints, E_eff_DART[:end_channel])])
+channel_labels = [''] * len(E_eff_DART[:end_channel])
+for i in range(len(E_eff_DART[:end_channel])):
     if (i + 1) % 5 == 0:  # Label every 5th channel
         channel_labels[i] = str(i + 1)
 ax2.set_xticklabels(channel_labels)
 ax2.set_xlabel("Channel Number", labelpad=10) # labelpad moves the label up
 ax2.tick_params(axis='x', which='major')
-plt.yscale('log')
-plt.ylim(1e-3, None)
+# plt.yscale('log')
+# plt.ylim(1e-3, None)
 plt.show()
 
 #%% Compare theoretical and measured counts for each energy channel
@@ -366,8 +544,8 @@ ax1.bar(
 # Configure Bottom Axis & Log Scaling
 ax1.set_xlabel('Channel Number')
 ax1.set_ylabel('Count Rate (#/second)')
-ax1.set_yscale('log')
-ax1.set_ylim(10**-2, None)
+#ax1.set_yscale('log')
+ax1.set_ylim(0, None)
 ax1.set_xticks(channels)
 ax1.set_xlim(0.3, last_channel + 0.7)
 ax1.grid(True, which="major", ls="--", alpha=0.5)
@@ -435,26 +613,29 @@ print(df_summary.to_string(index=False, formatters={
 }))
 
 #%% Compare theoretical and measured counts for each detectors
-detector_number = np.linspace(1,9,9)
-detector_efficiency = np.genfromtxt(r"C:\Users\Will\Box\HERT_Box\Sr90 Testing\efficiency_Detectors_LASPTest.txt")
-detector_efficiency = detector_efficiency/detector_efficiency[0]
-raw_detector_countrate = detector_efficiency * today_count_rate
+detector_number = np.linspace(1, len(detector_efficiency), len(detector_efficiency))
+inst_scale_factor = Inst_info.loc['Relative Scale Factor']['HERT']
+
+raw_detector_countrate = np.zeros(detector_efficiency.shape[0])
+for detector in range(detector_efficiency.shape[0]):
+    raw_detector_countrate[detector] = np.sum(detector_efficiency[detector,:]*LASP_spectrum['combined_today']*bin_width)
+
 detector_countrate = np.array([
     *raw_detector_countrate[:6],                        # Detectors 1-6
     raw_detector_countrate[6] + raw_detector_countrate[7], # Detectors 7 & 8 combined
     raw_detector_countrate[8]                           # Detector 9
-])
+]) * inst_scale_factor
 detector_counts = detector_countrate * dt
 detector_counts_error = np.sqrt(detector_counts)
 detector_countrate_error = detector_counts_error / dt
 
-x_locs = np.arange(1, 9)
+x_locs = np.arange(1, len(detector_countrate) + 1)
 detector_labels = ['1', '2', '3', '4', '5', '6', '7 & 8', '9']
 
 width = 0.38  # Width of each bar
 capsize = 10   # Proportional capsize for side-by-side bars
 
-fig, ax = plt.subplots(figsize=(12, 4.5))
+fig, ax = plt.subplots(figsize=(12, 9))
 
 # Plot Theory (Left)
 theory_bar = ax.bar(
@@ -492,10 +673,11 @@ ax.set_xlabel("Detector Number")
 ax.set_ylabel("Count Rate (#/second)")
 ax.set_xticks(x_locs)
 ax.set_xticklabels(detector_labels)
-ax.set_yscale('log')
-plt.ylim(10**-4,None)
-ax.grid(True, which="major", ls="--", alpha=0.5)
-ax.legend()
+#ax.set_yscale('log')
+plt.xlim(0, 4.5)
+plt.ylim(0,2)
+ax.grid(True, which="both", ls="--", alpha=0.5)
+ax.legend(loc='upper center')
 plt.show()
 
 # Mask: True ONLY if BOTH theoretical and measured counts are > 0
@@ -541,3 +723,4 @@ print(df_summary.to_string(index=False, formatters={
     'Measured Count Rate': '{:,.0f}'.format,
     '% Rel Difference': fmt_pct
 }))
+# %%
