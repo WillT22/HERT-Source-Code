@@ -7,14 +7,17 @@
 clear all;
 close all;
 clc;
-addpath 'D:\HERT_Drive\Matlab Main\'
+addpath 'D:\Matlab Main\'
 %% Reads in all files names
 
 % Changes address to where results are stored
-cd 'D:\HERT_Drive\Matlab Main\Result\'; 
+cd 'D:\Matlab Main\Results\'; 
 
 % Location for where post process files should be saved
-outputfolder = 'D:\HERT_Drive\Matlab Main\Result\PostProcess'; 
+outputfolder = 'D:\Matlab Main\Results\PostProcess'; 
+if ~exist(outputfolder, 'dir')
+    mkdir(outputfolder);
+end
 
 textsize = 20;
 titlesize = 28;

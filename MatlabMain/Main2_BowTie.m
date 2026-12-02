@@ -7,8 +7,12 @@ close all
 
 %% Bow Tie Analysis-Selesnick/Blake
 %Changes directory for png of graphs
-cd 'D:\HERT_Drive\Matlab Main\Bow Tie'
+cd 'D:\Matlab Main\Bowtie'
 %geo_EC = readmatrix('D:\HERT_Drive\Matlab Main\Result\geofactor_EC_FS.txt');
+if ~exist('dt', 'var') || isempty(dt)
+    dt = 1;
+end
+countrate_hits_whole_EC = hits_whole_EC/dt;
 
 if parttype == 0    % --- ELECTRONS ---
     energy_max_select = 10; % MeV max for electrons
@@ -171,13 +175,13 @@ BinWidth = fwhm;
 Energy_Resolution = 100 * BinWidth ./ E_max;
 
 % Calculate Flux
-j_nom = hits_whole_EC./G_eff_dE';
+j_nom = countrate_hits_whole_EC./G_eff_dE';
 
-% Assuming C is your count rate matrix
-relative_error_counts = sqrt(hits_whole_EC) ./ hits_whole_EC;
+% Find relative uncertainties
+relative_error_counts = sqrt(countrate_hits_whole_EC) ./ countrate_hits_whole_EC;
 relative_error_bowtie = (G_eff_dE_err ./ G_eff_dE)';
 
-% Total fractional uncertainty
+% Total fractional uncertainty (add in quadrature)
 total_relative_error = sqrt(relative_error_counts.^2 + relative_error_bowtie.^2);
 j_nom_err = j_nom .* total_relative_error;
 fprintf('\n');

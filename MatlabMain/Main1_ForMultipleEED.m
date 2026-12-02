@@ -10,18 +10,18 @@
 clear all;
 close all;
 clc;
-addpath 'D:\HERT_Drive\MATLAB Main'
+addpath 'D:\MATLAB Main'
 
 % Initialization of User Manipulated Variables 
 detector_threshold = 0.1; % Detector Threshold (MeV)
 numDetect = 9;
-textsize = 28;
-titlesize = 32;
+textsize = 32;
+titlesize = 36;
 show_legend = false;
 
 %% Calculate GEANT4 Results
-% Read files from ./Result folder and store into a 1*C array
-cd 'D:\HERT_Drive\MATLAB Main\Result'; % Main Result Directory
+% Read files from ./Results folder and store into a 1*C array
+cd 'D:\MATLAB Main\Results'; % Main Results Directory
 
 % Get Folder Names for User
 topLevelFolder = pwd; % or whatever, such as 'C:\Users\John\Documents\MATLAB\work'
@@ -32,7 +32,12 @@ subFolderNames = {subFolders(3:end).name}; % Start at 3 to skip . and ..
 
 FolderChoice = menu('HERT Loop: Choose an input folder', subFolderNames{:});
 inputfolder = subFolderNames{FolderChoice};
-addin = inputfolder;
+
+% 6. Export Directory Setup
+output_folder = fullfile('D:', 'Matlab Main', 'Results', inputfolder, 'PostProcess_Results');
+if ~exist(output_folder, 'dir')
+    mkdir(output_folder);
+end
 
 %% Geometric Factor- Theory
 % This section solves for the theoretical geometric factor of the instrument
@@ -64,7 +69,7 @@ switch parttype_choice
         r1 = 1.0;   % cm radius of the first collimator tooth (larger than above)
         r2 = 1.0;   % cm radius of the last collimator tooth (larger than above)
         G3_whole_max = findG3whole(L_12, L_23, L_13, r1, r2, r3);
-        back_threshold = 0.1; % Back Detector Threshold (MeV)
+        back_threshold = Inf; % Back Detector Threshold (MeV)
         nucleons = 1;
 
     case 2
@@ -102,22 +107,22 @@ switch simtype_choice
     case 1
         sim_type = 0;
         fprintf('Sim Type: %d.\n', simtype_choice)
-        addin = append(addin, ' Efficiency');
+        sim_type_name = 'Efficiency';
     case 2
         sim_type = 1;
         fprintf('Sim Type: %d.\n', simtype_choice)
-        addin = append(addin, ' SC');
+        sim_type_name = 'SC';
     case 3
         sim_type = 2;
         fprintf('Sim Type: %d.\n', simtype_choice)
-        addin = append(addin, ' FS');
+        sim_type_name = 'FS';
 end
 
 % Creates a search string for result .txt files
 file_prefix = 'PostProcessHERT';
 file_suffix = '.txt';
 inputfiles = append(inputfolder, '/', file_prefix, '*', file_suffix);
-% Lists all .txt files in the Result folder
+% Lists all .txt files in the Results folder
 list = dir(inputfiles);
 % Grabs all the names of the files in a vector (nx1 matrix)
 list_fileNames = {list.name};
@@ -133,6 +138,10 @@ energy_channel_choice = menu('Choose Energy Channels', channel_names);
 energy_channels = readmatrix(fullfile(channel_path, channels(energy_channel_choice).name));
 fprintf('%.0f Energy Channels Selected \n', size(energy_channels, 1))
 Selected_Channel_name = channels(energy_channel_choice).name;
+tokens = regexp(Selected_Channel_name, '_channels_(.*?)\.txt$', 'tokens');
+if ~isempty(tokens)
+    channel_tag = tokens{1}{1};
+end
 
 % Display a menu and get a choice
 choice = menu('Choose an option', 'Exit Program', 'Load one file', 'Load all files');
@@ -164,18 +173,11 @@ while choice ~= 1 % Choice 1 is to exit the program
 %% Start Data Processing            
         case 4 % Start Run
             % Print detector threshold information
-            detector_string = sprintf(' %.2f MeV', detector_threshold); % Format with 2 decimal places
-            addin = append(detector_string,addin);
             fprintf('Detector Threshold: %.2f MeV\n', detector_threshold)
 
             % Print back threshold information
-            back_string = sprintf(' %.2f MeV', back_threshold); % Format with 2 decimal places
-            addin = append(back_string,addin);
             fprintf('Back Detector Threshold: %.2f MeV\n', back_threshold)
-            
-            % Print energy channel selection
-            addin = append(erase(channels(energy_channel_choice).name, '.txt'), addin);
-                
+                           
             % Finds energy edges and midpoints based off of bins
             if parttype == 0
                 bins = 300;
@@ -183,34 +185,54 @@ while choice ~= 1 % Choice 1 is to exit the program
                 energy_max = 10;
                 energy_edges = logspace(log10(energy_min),log10(energy_max),bins+1);
                 energy_edges(end) = energy_max + 0.1;
+                particle_name = 'Electron';
+                plot_color = 'r'; 
+                x_limits = [0.5, 10];
+                x_ticks = [0.5, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+                x_label = 'Kinetic Energy (MeV)';
             elseif parttype == 1
                 bins = 400;
                 energy_min = 10;
                 energy_max = 2000;
                 energy_edges = logspace(log10(energy_min),log10(energy_max),bins+1);
+                particle_name = 'Proton';
+                plot_color = 'b'; 
+                x_limits = [10, 10000];
+                x_ticks = [10, 20, 30, 50, 100, 200, 300, 500, 1000, 2000, 5000, 10000];
+                x_label = 'Kinetic Energy (MeV)';
             elseif parttype == 2
                 bins = 600;
                 energy_min = 10;
                 energy_max = 100000;
                 energy_edges = logspace(log10(energy_min),log10(energy_max),bins+1);
+                particle_name = 'Helium';
+                plot_color = 'g';
+                x_limits = [10, 100000];
+                x_ticks = [10, 20, 30, 50, 100, 200, 300, 500, 1000, 2000, 5000, 10000, 100000];
+                x_label = 'Kinetic Energy (MeV/nuc)';
+            else
+                particle_name = 'Unknown';
+                plot_color = 'k';
+                x_limits = [min(energy_edges), max(energy_edges)];
+                x_ticks = logspace(log10(x_limits(1)), log10(x_limits(2)), 5);
+                x_label = 'Kinetic Energy (MeV)';
             end
             % finding midpoints
             energy_midpoints = (energy_edges(2:end) + energy_edges(1:end-1))/2;
             bin_width = diff(energy_edges);
+            energy_edges(1) = 0.000001;
 
             % More than one file selected
             if iscell(filename)
                 disp('Start to loop oneEnergyEffDist.m');
-                disp(addin);
                 
                 % Creates matrix to store data
                 M_hit_dep = [];
                 M_hit_channels = [];
-                M_hit_detectors = zeros(1,9);
+                M_hit_detectors = [];
 
                 M_back_dep = [];
                 M_back_channels = [];
-                M_back_detectors = zeros(1,9);
 
                 M_run_number = zeros(1,file_number);
                 M_beam_number = zeros(1,file_number);
@@ -231,17 +253,15 @@ while choice ~= 1 % Choice 1 is to exit the program
                     % oneEnergyEffDist and add the results to finalMatrix
                     % and finalMatrix2
                     [hit_deposited_energy, hit_energy_channels, hit_detectors, energy_beam, run_number, beam_number, ...
-                        back_deposited_energy, back_energy_channels, back_detectors, back_energy_beam, non_energy_beam]...
+                        back_deposited_energy, back_energy_channels, back_energy_beam, non_energy_beam]...
                         = oneEnergyEffDistWhole(filename{i}, inputfolder, energy_channels, nucleons, detector_threshold, back_threshold);
                         
                     % This will be Y in our plot
                     M_hit_dep = [M_hit_dep, hit_deposited_energy'];
                     M_hit_channels = [M_hit_channels, hit_energy_channels];
-                    M_hit_detectors = M_hit_detectors + hit_detectors;
+                    M_hit_detectors = [M_hit_detectors; hit_detectors];
 
                     M_back_dep = [M_back_dep, back_deposited_energy'];
-                    M_back_channels = [M_back_channels, back_energy_channels];
-                    M_back_detectors = M_back_detectors + back_detectors;
                     
                     % Energy Channel x number of different energy levels tested
                     % This will be X in our plot
@@ -277,6 +297,18 @@ while choice ~= 1 % Choice 1 is to exit the program
                 particles = [M_energy_beam',run_interest'];
                 back_particles = [M_back_beam',run_interest_back'];
 
+                raw_M_energy_bin = M_energy_bin;
+                if sim_type == 0
+                elseif sim_type == 1
+                    % Scales up simulated particles to the total number of particles
+                    M_energy_bin = 2 .* M_energy_bin / (1 - cosd(source_angle));
+                    M_energy_bin = M_energy_bin ./ (4 * (pi^2) * (r_source^2));
+                elseif sim_type == 2
+                    M_energy_bin = M_energy_bin ./ (4 * (pi^2) * (r_source^2));
+                else
+                    error('Error on Sim Type')
+                end
+
 %% Obtain Data for Plotting
                 % Goes to Efficiency_Curves Directory in prep to save
                 % Eff Curve Plot
@@ -296,17 +328,7 @@ while choice ~= 1 % Choice 1 is to exit the program
                 for bin = 1:bins
                     back_counts(bin) = nnz(back_bin_indices==bin);
                 end
-                
-                if sim_type == 0
-                elseif sim_type == 1
-                    % Scales up simulated particles to the total number of particles
-                    M_energy_bin = 2 .* M_energy_bin / (1 - cosd(source_angle));
-                    M_energy_bin = M_energy_bin ./ (4 * (pi^2) * (r_source^2));
-                elseif sim_type == 2
-                    M_energy_bin = M_energy_bin ./ (4 * (pi^2) * (r_source^2));
-                else
-                    error('Error on Sim Type')
-                end
+
 
                 % Find the number of particles in each bin for each energy channel
                 hits_log = zeros(size(energy_channels,1),bins);
@@ -336,11 +358,54 @@ while choice ~= 1 % Choice 1 is to exit the program
 
                 [low_bins(:,1),low_bins(:,2)] = find(low_bins_logic ~= 0);
 
-                % Saves variables for later graph making
-                Var_String = append('OutputVariables', addin, '.mat');
-                save(Var_String)
+                % Calculate and save the detector efficiency
+                detector_hits_log = zeros(9, bins);
+                detector_efficiency = zeros(9, bins);
+                % Loop through all 9 detectors
+                for det = 1:9
+                    % Loop through all particles that produced a good hit
+                    for particle_index = 1:length(M_energy_beam)
+                        % If this specific particle hit this specific detector (logic == 1)
+                        if M_hit_detectors(particle_index, det) == 1
+                            % Add 1 to the corresponding energy bin for this detector
+                            detector_hits_log(det, beam_bin_indices(particle_index)) = ...
+                                detector_hits_log(det, beam_bin_indices(particle_index)) + 1;
+                        end
+                    end
+                    % Calculate the geometric factor/efficiency for the individual detectors
+                    detector_efficiency(det,:) = detector_hits_log(det,:) ./ M_energy_bin;
+                end
+
+                % Transpose geo_detector so it is [bins x 9] and prepend the energy midpoints
+                export_eff_matrix = [energy_midpoints(:), detector_efficiency'];
+                export_eff_filename = sprintf('%s_Detector_Efficiency.txt', particle_name);
+                export_eff_filepath = fullfile(output_folder, export_eff_filename);
+                % Create headers for the energy column and all 9 detectors
+                var_names = {'Energy_MeV', 'Det1', 'Det2', 'Det3', 'Det4', 'Det5', 'Det6', 'Det7', 'Det8', 'Det9'};
+                export_eff_table = array2table(export_eff_matrix, 'VariableNames', var_names);
+                writetable(export_eff_table, export_eff_filepath, 'Delimiter', '\t');
+                fprintf('Saved energy-dependent detector efficiency data to:\n%s\n', export_eff_filepath);
+
+                %% Plot Detector Efficiency
+                figure('Position', [100, 100, 800, 400]);
+                hold on;
                 
-                addin = regexprep(addin, '_', ' ');
+                % Loop through each of the 9 rows (detectors)
+                for i = 1:size(detector_efficiency, 1)
+                    plot(energy_midpoints, detector_efficiency(i, :), ...
+                        'LineWidth', 2, ...
+                        'DisplayName', sprintf('Detector %d', i));
+                end
+                
+                hold off;
+                
+                % Apply formatting to match your Python plots
+                xlabel('Kinetic Energy (MeV)', 'FontSize', 14);
+                ylabel('Detector Efficiency', 'FontSize', 14);
+                title('Detector Efficiency for DART Be Window', 'FontSize', 16);
+                grid on;
+                legend('show', 'Location', 'best', 'FontSize', 12);
+                xlim([0, 3]); % Adjust based on your energy_midpoints max
 
 
 %% Plot and Save Incident Energy (Publication Format)
@@ -352,34 +417,7 @@ textsize = 14;
 fig_width_in  = 7.0;        
 fig_height_in = 2.8;        
 
-% 2. Species-Dependent Plotting Parameters
-if parttype == 0
-    particle_name = 'Electron';
-    plot_color = 'r'; 
-    x_limits = [0.5, 10];
-    x_ticks = [0.5, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
-    x_label = 'Kinetic Energy (MeV)';
-elseif parttype == 1
-    particle_name = 'Proton';
-    plot_color = 'b'; 
-    x_limits = [10, 10000];
-    x_ticks = [10, 20, 30, 50, 100, 200, 300, 500, 1000, 2000, 5000, 10000];
-    x_label = 'Kinetic Energy (MeV)';
-elseif parttype == 2
-    particle_name = 'Helium';
-    plot_color = 'g';
-    x_limits = [10, 100000];
-    x_ticks = [10, 20, 30, 50, 100, 200, 300, 500, 1000, 2000, 5000, 10000, 100000];
-    x_label = 'Kinetic Energy (MeV/nuc)';
-else
-    particle_name = 'Unknown';
-    plot_color = 'k';
-    x_limits = [min(energy_edges), max(energy_edges)];
-    x_ticks = logspace(log10(x_limits(1)), log10(x_limits(2)), 5);
-    x_label = 'Kinetic Energy (MeV)';
-end
-
-% 3. Initialize Figure
+% 2. Initialize Figure
 f = figure('Units', 'inches', ...
            'Position', [1, 1, fig_width_in, fig_height_in], ...
            'PaperUnits', 'inches', ...
@@ -388,11 +426,11 @@ f = figure('Units', 'inches', ...
 ax = axes(f);
 hold(ax, 'on');
 
-% 4. Plot the Data
+% 3. Plot the Data
 histogram(ax, 'BinEdges', energy_edges, 'BinCounts', Inc_hist_per_MeV, ...
     'FaceColor', plot_color, 'EdgeColor', 'none');
 
-% 5. Apply Publication Formatting
+% 4. Apply Publication Formatting
 set(ax, 'FontSize', textsize, 'Layer', 'top');
 set(ax, 'XScale', 'log', 'YScale', 'log');
 
@@ -416,13 +454,8 @@ title(ax, sprintf('Distribution of Incident Energy (%s)', particle_name), 'FontS
 
 hold(ax, 'off');
 
-% 6. Export Directory Setup
-output_folder = 'D:\HERT_Drive\Matlab Main\Result\Proton_FS\PostProcess_Histograms';
-if ~exist(output_folder, 'dir')
-    mkdir(output_folder);
-end
 
-% 7. Save Figures (.fig and .png)
+% 5. Save Figures (.fig and .png)
 timestamp = string(datetime("today"));
 base_filename = fullfile(output_folder, sprintf('%s_Incident_Energy_Counts_%s', particle_name, timestamp));
 
@@ -430,7 +463,7 @@ savefig(f, base_filename);
 print(f, [base_filename, '.png'], '-dpng', '-r300');
 fprintf('Publication figures successfully saved to:\n%s\n', output_folder);
 
-% 8. Save Data to Text File
+% 6. Save Data to Text File
 export_matrix = [energy_edges(1:end-1)', energy_edges(2:end)', Inc_hist_per_MeV'];
 export_filename = sprintf('%s_Incident_Energy_Histogram.txt', particle_name);
 export_filepath = fullfile(output_folder, export_filename);
@@ -507,9 +540,6 @@ set(gca, 'XScale', 'log')
 set(gca, 'YScale', 'log')
 set(gca, 'FontSize', textsize)
 
-titlestr = append(sprintf('Total GF: %.2f MeV - %.2f MeV ', min_incident_energy, max_incident_energy), ...
-    addin, sprintf(' %.0f Bins', bins));
-%title(titlestr, 'FontSize', titlesize)
 %title('Proton Total Geometric Factor', 'FontSize', titlesize-2);
 %ylabel('Instrument Efficiency', 'FontSize', textsize)
 ylabel('Geometric Factor (cm^2 sr)', 'FontSize', textsize)
@@ -527,19 +557,20 @@ legend(legend_entries, 'FontSize', titlesize, 'Location', 'southeast');
 hold off
 
 % Saving the figure as a jpg then returning to the main directory
-effsave = append('Total GF_', string(datetime("today")), '_', addin, '.png');
+effsave = sprintf('TotalGF_%s_%s_%d_%s.png', ...
+    particle_name, sim_type_name, file_number, channel_tag);
 saveas(f1, effsave)
 
 %% Combined Geometric Factor by Energy Channel (Publication Ready)
-geo_EC(geo_EC == 0) = 1e-31;
+geo_EC(geo_EC == 0 | isnan(geo_EC)) = 1e-31;
 back_bool = exist('geo_back_EC','var');
 if back_bool
     geo_back_EC(geo_back_EC == 0) = 1e-31;
 end
 
 % 0. Define Publication Typography & Physical Dimensions
-textsize = 14;              % 14 pt font will render at true 14 pt on paper
-fig_width_in  = 7.0;        % Full journal page width across 2 columns (inches)
+textsize = 20;              % 14 pt font will render at true 14 pt on paper
+fig_width_in  = 10.0;        % Full journal page width across 2 columns (inches)
 fig_height_in = 3.3;        % ~1/3.5 of an 11-inch page height (inches)
 
 % 1. Vectorized String Generation (Eliminates loops)
@@ -554,8 +585,8 @@ if back_bool
 end
 
 % 3. Default Channel Selection & Setup Figure
-channel_select = [];
-% channel_select = [5, 10, 15, 20, 25, 30, 35, 40];
+%channel_select = [];
+channel_select = [1, 5, 10, 15, 20, 25, 30, 35, 40];
 label_channels = ~isempty(channel_select); 
 if isempty(channel_select)
     channel_select = 1:size(geo_EC, 1); 
@@ -577,6 +608,7 @@ for i = 1:size(geo_EC, 1)
     c_prim = [0.7 0.7 0.7 0.7]; 
     if is_sel, c_prim = Effplotcolor(i, :); end
     plot(energy_midpoints, geo_EC(i, :), 'Color', c_prim, 'LineWidth', 1.5);
+    % add in /0.2*0.004101779190263207 after geo_EC for scaling to Sr90 source geometry
     
     % Label Selected Range Channels with Collision Protection
     if is_sel && label_channels
@@ -595,7 +627,7 @@ for i = 1:size(geo_EC, 1)
             [max_geo, max_idx] = max(geo_EC(i, :));
             peak_energy = energy_midpoints(max_idx); place_x = peak_energy; place_y = max_geo * 1.5;
         end
-        text(place_x, place_y, num2str(i), 'Color', c_prim, 'FontSize', textsize-4, 'FontWeight', 'bold', ...
+        text(place_x, place_y, num2str(i), 'Color', c_prim, 'FontSize', textsize-2, 'FontWeight', 'bold', ...
             'HorizontalAlignment', 'center', 'VerticalAlignment', 'bottom', ...
             'BackgroundColor', [1 1 1 0.75], 'Margin', 1, 'EdgeColor', 'none');
     end
@@ -629,7 +661,8 @@ end
 
 % 5. Apply Formatting
 set(gca, 'FontSize', textsize, 'XScale', 'log', 'YScale', 'log', 'Layer', 'top');
-ylh = ylabel('Geometric Factor (cm^2 sr)', 'FontSize', textsize);
+%ylh = ylabel('Geometric Factor (cm^2 sr)', 'FontSize', textsize);
+ylh = ylabel('Channel Efficiency', 'FontSize', textsize);
 ylh.Units = 'normalized'; ylh.Position(1) = -0.075;
 grid on; ax = gca; ax.YMinorGrid = 'off';
 xtickangle(0);
@@ -639,15 +672,14 @@ line_labels = {'D1 Trigger','D9 Trigger', 'Front Pen', 'Back Pen'};
 
 if parttype == 0
     set(gca, 'XTick', [0.5, 1, 2, 3, 5, 10]);
-    xlim([0.5, 10]); 
-    ylim([10^-4, 10^0]);
+    xlim([0.5, 3]); 
+    ylim([10^-5, 10^-2]);
     xlabel('Kinetic Energy (MeV)', 'FontSize', textsize);
     line_x = [0.62, 5.12, 15.83, 37.41];
-    title('Electron Energy Channels')
+    %title('Electron Energy Channels')
 elseif parttype == 1
     set(gca, 'XTick', [10, 20, 30, 50, 100, 200, 300, 500, 1000, 2000]);
     xlim([10, 2000]);
-    %xlim([300, 400]);
     ylim([10^-4, 10^2]);
     xlabel('Kinetic Energy (MeV)', 'FontSize', textsize);
     line_x = [14.15, 52.29, 87.64, 102.59];
@@ -661,21 +693,23 @@ elseif parttype == 2
 end
 
 % --- Draw dashed vertical lines WITHOUT built-in labels ---
-xline(line_x, '--', 'LineWidth', 1.5, 'Color', [0.2 0.2 0.2]);
+%xline(line_x, '--', 'LineWidth', 1.5, 'Color', [0.2 0.2 0.2]);
 
 % --- Add custom rotated labels with semi-transparent white backgrounds ---
-yl = ylim;
-for k = 1:length(line_x)
-    text(line_x(k) * 1.01, yl(2), [' ' line_labels{k} ' '], ...
-        'Rotation', 90, ...
-        'FontSize', textsize-2, ...
-        'HorizontalAlignment', 'right', ...
-        'VerticalAlignment', 'top', ...
-        'BackgroundColor', [1 1 1 0.5], ...
-        'Margin', 1.6, ...
-        'EdgeColor', 'none');
-end
+% yl = ylim;
+% for k = 1:length(line_x)
+%     text(line_x(k) * 1.01, yl(2), [' ' line_labels{k} ' '], ...
+%         'Rotation', 90, ...
+%         'FontSize', textsize-2, ...
+%         'HorizontalAlignment', 'right', ...
+%         'VerticalAlignment', 'top', ...
+%         'BackgroundColor', [1 1 1 0.5], ...
+%         'Margin', 1.6, ...
+%         'EdgeColor', 'none');
+% end
 set(gca, 'YTick', 10.^(-10:1:10));
+yl = ylim;
+set(gca, 'YTick', 10.^(ceil(log10(yl(1))):floor(log10(yl(2)))));
 hold off;
 
 % 6. Custom Legend Positioning (Adjusted for physical publication proportions)
@@ -724,11 +758,11 @@ if show_legend == true
     end
 else
     % Standardized single-plot layout when legend is hidden
-    set(gca, 'Units', 'normalized', 'Position', [0.10, 0.18, 0.86, 0.73]);
+    set(gca, 'Units', 'normalized', 'Position', [0.11, 0.24, 0.86, 0.68]);
 end
 
 % 7. High-Resolution Output
-plot_name = append('Combined_Geometric_Factor_by_EC_hadrotest', string(datetime("today")));
+plot_name = append('Combined_Geometric_Factor_by_EC_electrons_as_protons', string(datetime("today")));
 print(gcf, [char(plot_name), '.png'], '-dpng', '-r300');
 exportgraphics(gcf, [char(plot_name), '.pdf'], 'ContentType', 'vector');
 
@@ -748,7 +782,7 @@ EngLegend_high = compose('%.3f', energy_channels(:, 2))';
 Effplotcolor = plasma(size(geo_EC, 1)); 
 
 % 3. Default Channel Selection & Setup Figure
-%channel_select = [];
+channel_select = [];
 channel_select = [5, 10, 15, 20, 25, 30, 35, 40];
 label_channels = ~isempty(channel_select); 
 
@@ -787,8 +821,8 @@ for i = 1:size(geo_EC, 1)
             elseif i == 25
                 [max_geo, max_idx] = max(geo_EC(i, :));
                 peak_energy = energy_midpoints(max_idx);
-                place_x = peak_energy + 28;
-                place_y = max_geo * 0.04;
+                place_x = peak_energy + 68;
+                place_y = max_geo * 0.02;
             else
                 [max_geo, max_idx] = max(geo_EC(i, energy_midpoints < 69.09));
                 peak_energy = energy_midpoints(max_idx);
@@ -834,8 +868,8 @@ if parttype == 0
     title('Electron Energy Channels')
 
 elseif parttype == 1
-    set(gca, 'XTick', [10, 20, 30, 50, 100, 200, 300, 500, 1000]);
-    xlim([10, 1000]);
+    set(gca, 'XTick', [10, 20, 30, 50, 100, 200, 300, 500, 1000, 2000]);
+    xlim([10, 2000]);
     ylim([10^-4, 10^2]);
     xlabel('Kinetic Energy (MeV)', 'FontSize', textsize);
     line_x = [14.15,52.29,68.09,102.59];
@@ -907,7 +941,7 @@ end
 % 7. High-Resolution Output
 %plot_name = 'electron_FS_31000_v2_publishable';
 %plot_name = 'proton_FS_17000_v6_rng_publishable';
-plot_name = 'proton_FS_hadrotest_range_20-Aug-2026';
+plot_name = 'electrons_as_protons_FS_v6';
 
 % Using bracket concatenation to join the strings
 print(gcf, [plot_name, '.png'], '-dpng', '-r300');
@@ -931,7 +965,7 @@ if parttype == 1
     
     % 3. Default Channel Selection & Setup Figure
     back_select = [];
-    % back_select = [5, 10, 15, 20, 25, 30, 35, 40];
+    %back_select = [5, 10, 15, 20, 25];
     label_channels = ~isempty(back_select); 
     
     if isempty(back_select)
@@ -964,8 +998,8 @@ for i = 1:size(geo_back_EC, 1)
             if i == 25
                 [max_geo, max_idx] = max(geo_back_EC(i, :));
                 peak_energy = energy_midpoints(max_idx);
-                place_x = peak_energy * 0.98;
-                place_y = max_geo * 0.08;
+                place_x = peak_energy * 0.72;
+                place_y = max_geo * 1.1;
             else
                 [max_geo, max_idx] = max(geo_back_EC(i, :));
                 peak_energy = energy_midpoints(max_idx);
@@ -1011,8 +1045,8 @@ end
         title('Electron Energy Channels')
     
     elseif parttype == 1
-        set(gca, 'XTick', [10, 20, 30, 50, 100, 200, 300, 500, 1000]);
-        xlim([40, 2000]);
+        set(gca, 'XTick', [10, 20, 30, 50, 100, 200, 300, 500, 1000, 2000]);
+        xlim([10, 2000]);
         ylim([10^-4, 10^2]);
         xlabel('Kinetic Energy (MeV)', 'FontSize', textsize);
         line_x = [14.15,52.29,68.09,102.59];
@@ -1082,7 +1116,7 @@ end
     end
     
     % 7. High-Resolution Output
-    plot_name = 'proton_FS_hadrotest_pen_20-Aug-2026';
+    plot_name = 'electrons_as_protons_FS_v6_pen';
     
     % Using bracket concatenation to join the strings
     print(gcf, [plot_name, '.png'], '-dpng', '-r300');
@@ -1090,55 +1124,61 @@ end
 end
 
 %% Save Total Geometric Factor and Geofactor by EC
-%
 % Save total geometric factor for range particles
-filename = sprintf('electron_FS_31000_v2_totalGF.txt');
+analysis_type = 'range_totalGF';
+filename = sprintf('%s_%s_%s_%s_%s.txt', ...
+    particle_name, sim_type_name, file_number, channel_tag, analysis_type);
+
+filename = fullfile(output_folder, filename);
 fileID = fopen(filename, 'w');
 for i = 1:length(energy_midpoints)
-fprintf(fileID,'%.6f %.6f\n',energy_midpoints(i),total_geo(i));
+    fprintf(fileID, '%.6f,%.6f\n', energy_midpoints(i), total_geo(i));
 end
 fclose(fileID);
 
 % Save geometric factor by energy channel for range particles
-filename = sprintf('electron_FS_31000_v2_GFbyEC.txt');
+analysis_type = 'range_GFbyEC';
+filename = sprintf('%s_%s_%s_%s_%s.txt', ...
+    particle_name, sim_type_name, file_number, channel_tag, analysis_type);
+
+filename = fullfile(output_folder, filename);
 fileID = fopen(filename, 'w');
-% 1. Determine the variable number of rows in geo_EC
 num_geo_rows = size(geo_EC, 1);
-% 2. Dynamically build the format string
-% This creates one '%.6f' for the energy, plus ' %.6f' for every row in geo_EC
-formatSpec = ['%.6f', repmat(' %.6f', 1, num_geo_rows), '\n'];
-% 3. Execute the print loop
+% Comma-delimited format string
+formatSpec = ['%.6f', repmat(',%.6f', 1, num_geo_rows), '\n'];
 for i = 1:length(energy_midpoints)
-    % geo_EC(:,i)' is transposed to ensure it feeds into fprintf as a row vector
     fprintf(fileID, formatSpec, energy_midpoints(i), geo_EC(:,i)');
 end
 fclose(fileID);
 
 if parttype == 1 || parttype == 2
     % Save total geometric factor for penetrating particles
-    filename = sprintf('proton_FS_17000_v6comb_pen_totalGF.txt');
+    analysis_type = 'pen_totalGF';
+    filename = sprintf('%s_%s_%s_%s_%s.txt', ...
+        particle_name, sim_type_name, file_number, channel_tag, analysis_type);
+    
+    filename = fullfile(output_folder, filename);
     fileID = fopen(filename, 'w');
     for i = 1:length(energy_midpoints)
-    fprintf(fileID,'%.6f %.6f\n',energy_midpoints(i),back_total_geo(i));
+        fprintf(fileID, '%.6f,%.6f\n', energy_midpoints(i), back_total_geo(i));
     end
     fclose(fileID);
     
     % Save geometric factor by energy channel for penetrating particles
-    filename = sprintf('proton_FS_17000_v6comb_pen_GFbyEC.txt');
+    analysis_type = 'pen_GFbyEC';
+    filename = sprintf('%s_%s_%s_%s_%s.txt', ...
+        particle_name, sim_type_name, file_number, channel_tag, analysis_type);
+    
+    filename = fullfile(output_folder, filename);
     fileID = fopen(filename, 'w');
-    % 1. Determine the variable number of rows in geo_EC
     num_geo_rows = size(geo_back_EC, 1);
-    % 2. Dynamically build the format string
-    % This creates one '%.6f' for the energy, plus ' %.6f' for every row in geo_EC
-    formatSpec = ['%.6f', repmat(' %.6f', 1, num_geo_rows), '\n'];
-    % 3. Execute the print loop
+    % Comma-delimited format string
+    formatSpec = ['%.6f', repmat(',%.6f', 1, num_geo_rows), '\n'];
     for i = 1:length(energy_midpoints)
-        % geo_EC(:,i)' is transposed to ensure it feeds into fprintf as a row vector
         fprintf(fileID, formatSpec, energy_midpoints(i), geo_back_EC(:,i)');
     end
     fclose(fileID);
 end
-%
 
 
 %% Plot counts for each energy channeldetector_threshold
@@ -1203,4 +1243,4 @@ end
     end
     choice = menu('Choose an option', 'Exit Program', 'Load one file','Load all files','Start Run');
 end
-cd 'D:\HERT_Drive\MATLAB Main\Result'
+cd 'D:\MATLAB Main\Results'

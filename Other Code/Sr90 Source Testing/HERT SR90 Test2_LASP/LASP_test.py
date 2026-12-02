@@ -66,7 +66,8 @@ Inst_info.loc['Relative Scale Factor'] = Inst_info.loc['Geometric Factor (cm^2 s
 #mat_path = r"C:\Users\wzt0020\Box\HERT_Box\Sr90 Testing\HERT SR90 Test2_LASP\DARTBe_Results_1000_025.mat"
 #mat_path = r"C:\Users\wzt0020\Box\HERT_Box\Sr90 Testing\HERT SR90 Test2_LASP\DARTBe_Results_1000_0385_DARTup.mat"
 #mat_path = r"C:\Users\wzt0020\Box\HERT_Box\Sr90 Testing\HERT SR90 Test2_LASP\DARTBe_Results_1000_0440_DARTdown.mat"
-mat_path = r"C:\Users\wzt0020\Box\HERT_Box\Sr90 Testing\HERT SR90 Test2_LASP\electron_FS_31000_v2_noback_peakBowTie_DEff.mat"
+#mat_path = r"C:\Users\wzt0020\Box\HERT_Box\Sr90 Testing\HERT SR90 Test2_LASP\electron_FS_31000_v2_noback_peakBowTie_DEff.mat"
+mat_path = r"C:\Users\wzt0020\Box\HERT_Box\Sr90 Testing\HERT SR90 Test2_LASP\HERTBe_Results_1000.mat"
 #mat_path = r"C:\Users\wzt0020\Box\HERT_Box\Sr90 Testing\HERT SR90 Test2_LASP\REPTile2Be_Results_1000_01.mat"
 #mat_path = r"C:\Users\wzt0020\Box\HERT_Box\Sr90 Testing\HERT SR90 Test2_LASP\REPTile3Be_Results_1000_01.mat"
 mat_data = loadmat(mat_path)
@@ -75,7 +76,8 @@ mat_data = loadmat(mat_path)
 energy_edges = mat_data['energy_edges'].squeeze()
 energy_midpoints = mat_data['energy_midpoints'].squeeze()
 energy_channels = mat_data['energy_channels'].squeeze()
-detector_efficiency = mat_data['detector_efficiency'].squeeze()/0.2*Inst_info['HERT']['Geometric Factor (cm^2 sr)']
+channel_width = energy_channels[:,1]-energy_channels[:,0]
+detector_efficiency = mat_data['detector_efficiency'].squeeze()#/0.2*Inst_info['HERT']['Geometric Factor (cm^2 sr)']
 detector_efficiency[np.isnan(detector_efficiency)] = 0
 
 E_eff_DART = mat_data['E_eff'].squeeze()
@@ -89,7 +91,7 @@ except IndexError:
 
 
 # Extract geometric factor as guaranteed 2D matrix
-channel_efficiency_LASP = np.atleast_2d(mat_data['geo_EC'])/0.2*Inst_info['HERT']['Geometric Factor (cm^2 sr)']
+channel_efficiency_LASP = np.atleast_2d(mat_data['geo_EC'])#/0.2*Inst_info['HERT']['Geometric Factor (cm^2 sr)']
 channel_efficiency_LASP[np.isnan(channel_efficiency_LASP)] = 0
 channel_efficiency_total_LASP = np.sum(channel_efficiency_LASP, axis=0)
 
@@ -157,84 +159,15 @@ if USE_CTRL:
     test_detector_countrate_error = np.sqrt(test_detector_counts_raw_error**2 + test_detector_counts_ctrl_error**2) / dt
 else:
     test_EC_countrate = test_EC_countrate_raw
+    test_EC_countrate = test_EC_countrate / np.sum(test_EC_countrate)
     test_EC_countrate_error = test_EC_countrate_raw_error
 
     test_detector_countrate = test_detector_countrate_raw
+    test_detector_countrate = test_detector_countrate / test_detector_countrate[0]
     test_detector_countrate_error = test_detector_countrate_raw_error
 
 print('Total count rate for test:', test_detector_countrate[0])
 
-
-# # Plot count rate for detectors
-# x_locs = np.arange(1, 9)
-# detector_labels = ['1', '2', '3', '4', '5', '6', '7 & 8', '9']
-
-# fig, ax = plt.subplots(figsize=(10, 10))
-# test_detector_counts_plot = ax.bar(
-#     x_locs,
-#     test_detector_countrate,
-#     yerr=test_detector_countrate_error,
-#     width=0.8,
-#     color='C3',
-#     capsize=10)
-# ax.set_xlabel("Detector Number")
-# ax.set_ylabel("Count Rate (#/second)")
-# ax.tick_params(axis='both', which='major')
-# ax.set_xticks(x_locs)
-# ax.set_xticklabels(detector_labels)
-# ax.set_title(fr"Detector Count Rate from LASP SR90/Y90 Source Test 2",pad=16)
-# ax.grid(True)
-# #plt.yscale('log')
-# plt.ylim(0,1)
-# #plt.ylim(10^-4,None)
-# #ax.yaxis.set_major_locator(ticker.MultipleLocator(1))
-# plt.show()
-
-# # Plot count rate for channels
-# channels = np.arange(1, 25 + 1, dtype=int)
-# channel_countrate = test_EC_countrate
-
-# capsize = 6   # Proportional capsize for side-by-side bars
-
-# fig, ax1 = plt.subplots(figsize=(12, 10))
-# # 2. Plot Measured Counts (Shifted Right)
-# ax1.bar(
-#     channels, 
-#     test_EC_countrate[channels - 1], 
-#     yerr=test_EC_countrate_error[channels - 1], 
-#     color='C3', 
-#     edgecolor='black',
-#     linewidth=1.0,
-#     capsize=capsize,
-#     error_kw={
-#         'ecolor': 'black',
-#         'elinewidth': 1.5,
-#         'capthick': 1.5
-#     },
-#     label='Measured'
-# )
-# # Configure Bottom Axis & Log Scaling
-# ax1.set_xlabel('Channel Number')
-# ax1.set_ylabel('Count Rate (#/second)')
-# #ax1.set_yscale('log')
-# #ax1.set_ylim(10**-2, None)
-# ax1.set_ylim(0, 100/dt)
-# #ax1.yaxis.set_major_locator(ticker.MultipleLocator(10))
-# ax1.set_xticks(channels)
-# ax1.set_xlim(0.3, len(channels) + 0.7)
-# ax1.grid(True, which="both", ls="--", alpha=0.5)
-# # 3. Create Twinned Axis for Effective Energies (Top)
-# ax2 = ax1.twiny()
-# ax2.set_xlim(ax1.get_xlim())
-# ax2.set_xticks(channels)
-# ax2.set_xlabel('Effective Energy (MeV)', labelpad=10)
-# ax2.set_xticklabels(
-#     [f'{e:.2f}' if i % 2 == 0 else '' for i, e in enumerate(E_eff_DART[channels - 1])], 
-#     rotation=45, 
-#     ha='left'
-# )
-# plt.tight_layout()
-# plt.show()
 
 #%%
 '''
@@ -332,7 +265,7 @@ Beta_theory['Y90_mean_diff'] = np.abs((Beta_theory['Y90_mean'] - 0.933) / 0.933)
 
 
 # Plot Sr90 and Y90
-fig, ax = plt.subplots(figsize=(14, 4))
+fig, ax = plt.subplots(figsize=(12, 4))
 
 Sr90_scatter = ax.scatter(Beta_theory['KE'], Beta_theory['Sr90'], label=r"Sr$^{90}$", color='C9')
 Y90_scatter = ax.scatter(Beta_theory['KE'], Beta_theory['Y90'], label=r"Y$^{90}$", color='C4')
@@ -350,8 +283,8 @@ ax.set_title(r"Relative Beta Decay Spectra Contributions of Sr$^{90}$ and Y$^{90
 plt.grid(True)
 
 # Add vertical lines for mean energies
-#plt.axvline(x=0.196, color='C9', linestyle='--', linewidth=3, label=r'Sr$^{90}$ Mean: 0.196 MeV')
-#plt.axvline(x=0.933, color='C4', linestyle='--', linewidth=3, label=r'$Y^{90}$ Mean: 0.933 MeV')
+plt.axvline(x=0.196, color='C9', linestyle='--', linewidth=3, label=r'$\text{Sr}^{90}$ Mean: 0.196 MeV')
+plt.axvline(x=0.933, color='C4', linestyle='--', linewidth=3, label=r'$\text{Y}^{90}$ Mean: 0.933 MeV')
 ax.legend(loc='upper right')
 plt.show()
 
@@ -404,6 +337,48 @@ LASP_spectrum['Y90_flux_interp'] = np.interp(
     right=0.0
 )
 
+#%% Combined Sr-90 / Y-90 Theory & LASP Beta Decay PDFs
+fig, ax = plt.subplots(figsize=(16, 4.5), layout='constrained')
+
+# Put thicker solid curves underneath and thinner/dashed curves on top
+ax.plot(
+    Beta_theory['KE'], Beta_theory['Sr90_normalized'],
+    linewidth=4, alpha=0.85, linestyle=':', color='C9', zorder=2, label=r'Sr$^{90}$ (Theory)'
+)
+ax.plot(
+    Beta_theory['KE'], Beta_theory['Y90_normalized'],
+    linewidth=4, alpha=0.85, linestyle=':', color='C4', zorder=2, label=r'Y$^{90}$ (Theory)'
+)
+ax.plot(
+    Beta_theory['KE'], Beta_theory['combined_normalized'],
+    linewidth=5.5, alpha=0.9, color='C1', zorder=3, label=r'Combined (Theory)'
+)
+ax.plot(
+    energy_midpoints, LASP_spectrum['combined_flux_interp'],
+    linewidth=5.5, alpha=0.9, linestyle='-.', color='C2', zorder=4, label='Measured Reference'
+)
+
+# Vertical reference lines for mean beta energies
+ax.axvline(
+    x=0.196, color='C9', linestyle='--', linewidth=2.5, alpha=0.7, zorder=1,
+    label=r'Sr$^{90}$ Mean: 0.196 MeV'
+)
+ax.axvline(
+    x=0.933, color='C4', linestyle='--', linewidth=2.5, alpha=0.7, zorder=1,
+    label=r'Y$^{90}$ Mean: 0.933 MeV'
+)
+
+ax.set_xlim(0, 2.35)
+ax.set_ylim(1e-3, 1e1)
+ax.set_yscale('log')
+ax.set_xlabel("Kinetic Energy (MeV)")
+ax.set_ylabel(r"Probability Density ($\mathrm{MeV}^{-1}$)", labelpad=6)
+ax.set_title(r"Beta Decay Probability Density Functions of Sr$^{90}$ and Y$^{90}$", pad=12)
+ax.grid(True, which='both', linestyle='--', alpha=0.4)
+
+ax.legend(loc='center left', bbox_to_anchor=(1.01, 0.5), frameon=True)
+plt.show()
+
 #%% Calculate Expected LASP Flux
 lda = np.log(2) / 28.91  # Decay constant for Sr90 in years
 decay_ratio = np.exp(-lda * (2026 - 2022))
@@ -412,7 +387,7 @@ LASP_rate_EC = np.zeros(channel_efficiency_LASP.shape[0])
 for channel in range(channel_efficiency_LASP.shape[0]):
     LASP_rate_EC[channel] = np.sum(channel_efficiency_LASP[channel,:]*Beta_theory['combined_normalized']*bin_width)
 
-Beta_scale_factor = 255 # REPTile: 900, REPTile-2: 100/5000, DART Up: 340, DART down: 246, MEET: 400, REPTile-3 = 255
+Beta_scale_factor = 1 # REPTile: 900, REPTile-2: 100/5000, DART Up: 340, DART down: 246, MEET: 400, REPTile-3 = 255
 print(f"Beta Decay Theory Scale Factor: {int(Beta_scale_factor)}")
 Beta_theory['Sr90_today'] = Beta_theory['Sr90_normalized'] * Beta_scale_factor
 Beta_theory['Y90_today'] = Beta_theory['Y90_normalized'] * Beta_scale_factor
@@ -449,29 +424,14 @@ ax.set_title(r"Beta Decay Spectra of Sr$^{90}$ and Y$^{90}$", pad=12)
 plt.show()
 
 
-# Plot the geometric response of each instrument to the theoretical spectrum
-# plt.figure(figsize=(14, 4))
-# plt.plot(energy_midpoints, Beta_theory['combined_today']/Inst_info.loc['Scale Factor']['HERT'], label='HERT Response', color='C1', linewidth=5)
-# plt.plot(energy_midpoints, Beta_theory['combined_today']/Inst_info.loc['Scale Factor']['REPTile'], label='REPTile Response', color='C2', linewidth=5)
-# plt.plot(energy_midpoints, Beta_theory['combined_today']/Inst_info.loc['Scale Factor']['REPTile-2'], label='REPTile-2 Response', color='C3', linewidth=5)
-# plt.plot(energy_midpoints, Beta_theory['combined_today']/Inst_info.loc['Scale Factor']['MEET'], label='MEET Response', color='C4', linewidth=5)
-# plt.plot(energy_midpoints, Beta_theory['combined_today']/Inst_info.loc['Scale Factor']['REPTile-3'], label='REPTile-3 Response', color='C5', linewidth=5)
-# plt.scatter(energy_midpoints, LASP_spectrum['combined_today'], linewidth=5, label=f"LASP x{int(scale_factor)}", color='C3')
-# plt.xlim(0, 2.5)
-# plt.ylim(10**-2, 10**3)
-# plt.yscale('log')
-# plt.xlabel("Kinetic Energy (MeV)")
-# plt.ylabel(f"Probability Distribution\n(Log Scale)", labelpad=6)
-# plt.legend(loc='upper right')
-# plt.title(r"Geometric Response of Instruments to Theoretical Beta Decay Spectrum")
-# plt.grid(True)
-# plt.show()
-
-
 #%% Compare theoretical and measured counts for each energy channel
 LASP_count_rate_EC = np.zeros(channel_efficiency_LASP.shape[0])
 for channel in range(channel_efficiency_LASP.shape[0]):
     LASP_count_rate_EC[channel] = np.sum(channel_efficiency_LASP[channel,:]*LASP_spectrum['combined_today']*bin_width)
+
+# normalize to total counts
+total_counts = np.sum(LASP_count_rate_EC)
+LASP_count_rate_EC /= total_counts
 
 print(f"Total Count Rate: {int(np.ceil(np.sum(LASP_count_rate_EC)))} #/s")
 
@@ -492,7 +452,7 @@ ax1.bar(
     channels - width / 2, 
     channel_countrate, 
     width=width,
-    yerr=channel_countrate_error, 
+    #yerr=channel_countrate_error, 
     color='C2', 
     edgecolor='black',
     linewidth=1.0,
@@ -510,7 +470,7 @@ ax1.bar(
     channels + width / 2, 
     test_EC_countrate, 
     width=width,
-    yerr=test_EC_countrate_error, 
+    #yerr=test_EC_countrate_error, 
     color='C3', 
     edgecolor='black',
     linewidth=1.0,
@@ -525,11 +485,12 @@ ax1.bar(
 
 # Configure Bottom Axis & Log Scaling
 ax1.set_xlabel('Channel Number')
-ax1.set_ylabel('Count Rate (#/second)')
+ax1.set_ylabel('Normalized Counts',labelpad=12)
 #ax1.set_yscale('log')
 ax1.set_ylim(0, None)
 ax1.set_xticks(channels)
 ax1.set_xlim(0.3, last_channel + 0.7)
+ax1.tick_params(axis='y', labelleft=False, left=False)  # hides labels and tick marks
 ax1.grid(True, which="major", ls="--", alpha=0.5)
 
 # 3. Create Twinned Axis for Effective Energies (Top)
@@ -608,6 +569,8 @@ detector_countrate = np.array([
     raw_detector_countrate[6] + raw_detector_countrate[7], # Detectors 7 & 8 combined
     raw_detector_countrate[8]                           # Detector 9
 ]) * inst_scale_factor
+detector_countrate /= detector_countrate[0]  # Normalize to D1
+
 detector_counts = detector_countrate * dt
 detector_counts_error = np.sqrt(detector_counts)
 detector_countrate_error = detector_counts_error / dt
@@ -658,7 +621,7 @@ ax.set_xticks(x_locs)
 ax.set_xticklabels(detector_labels)
 #ax.set_yscale('log')
 plt.xlim(0, 4.5)
-plt.ylim(0,1)
+plt.ylim(0, 1.2)
 ax.grid(True, which="both", ls="--", alpha=0.5)
 ax.legend(loc='upper center')
 plt.show()
@@ -707,127 +670,6 @@ print(df_summary.to_string(index=False, formatters={
     '% Rel Difference': fmt_pct
 }))
 
-
-#%% Predict time to reach 10 counts in each energy channel
-# count_goal = 10
-
-# width = 0.38  # Width of each bar
-# capsize = 6   # Proportional capsize for side-by-side bars
-
-# fig, ax1 = plt.subplots(figsize=(12, 5))
-
-# # 1. Plot Theoretical Counts (Shifted Left)
-# ax1.bar(
-#     channels - width / 2, 
-#     count_goal/channel_countrate, 
-#     width=width,
-#     color='C2', 
-#     edgecolor='black',
-#     linewidth=1.0,
-#     capsize=capsize,
-#     error_kw={
-#         'ecolor': 'black',
-#         'elinewidth': 1.5,
-#         'capthick': 1.5
-#     },
-#     label='Theoretical'
-# )
-
-# # 2. Plot Measured Counts (Shifted Right)
-# # ax1.bar(
-# #     channels + width / 2, 
-# #     count_goal/test_EC_countrate, 
-# #     width=width,
-# #     color='C3', 
-# #     edgecolor='black',
-# #     linewidth=1.0,
-# #     capsize=capsize,
-# #     error_kw={
-# #         'ecolor': 'black',
-# #         'elinewidth': 1.5,
-# #         'capthick': 1.5
-# #     },
-# #     label='Measured'
-# # )
-
-# # Configure Bottom Axis & Log Scaling
-# ax1.set_xlabel('Channel Number')
-# ax1.set_ylabel(f'Time to Reach {count_goal} Counts (seconds)')
-# #ax1.set_yscale('log')
-# ax1.set_ylim(0, 1200)
-# ax1.set_xticks(channels)
-# ax1.set_xlim(0.3, last_channel + 0.7)
-# ax1.grid(True, which="major", ls="--", alpha=0.5)
-
-# # 3. Create Twinned Axis for Effective Energies (Top)
-# ax2 = ax1.twiny()
-# ax2.set_xlim(ax1.get_xlim())
-
-# # Slice the arrays so we only place ticks/labels for the visible channels
-# visible_channels = channels[:last_channel]
-# visible_energies = E_eff_DART[:last_channel]
-# ax2.set_xticks(visible_channels)
-# ax2.set_xlabel('Effective Energy (MeV)', labelpad=10)
-# ax2.set_xticklabels(
-#     [f'{e:.2f}' if i % 2 == 0 else '' for i, e in enumerate(visible_energies)], 
-#     rotation=45, 
-#     ha='left'
-# )
-# ax1.legend(loc='upper left')
-# plt.tight_layout()
-# plt.show()
-
-
-# #%% Predict time to reach 10 counts in each detector
-# count_goal = 10
-
-# width = 0.38  # Width of each bar
-# capsize = 10   # Proportional capsize for side-by-side bars
-
-# fig, ax = plt.subplots(figsize=(12, 12))
-
-# # Plot Theory (Left)
-# theory_bar = ax.bar(
-#     x_locs - width / 2, 
-#     count_goal / detector_countrate, 
-#     width=width,
-#     #yerr=detector_countrate_error, 
-#     color='C2', 
-#     error_kw={
-#         'elinewidth': 1.5,  # Thicker vertical error lines
-#         'capthick': 1.5     # Thicker horizontal cap lines
-#     },
-#     ecolor='black',
-#     capsize=capsize,
-#     label='Theoretical'
-# )
-
-# # Plot Measurement (Right)
-# # measure_bar = ax.bar(
-# #     x_locs + width / 2, 
-# #     count_goal / test_detector_countrate, 
-# #     width=width,
-# #     #yerr=test_detector_countrate_error, 
-# #     color='C3', 
-# #     error_kw={
-# #         'elinewidth': 1.5,  # Thicker vertical error lines
-# #         'capthick': 1.5     # Thicker horizontal cap lines
-# #     },
-# #     ecolor='black',
-# #     capsize=capsize,
-# #     label='Measured'
-# # )
-
-# ax.set_xlabel("Detector Number")
-# ax.set_ylabel("Time to Reach 10 Counts (seconds)")
-# ax.set_xticks(x_locs)
-# ax.set_xticklabels(detector_labels)
-# #ax.set_yscale('log')
-# plt.xlim(0, 4.5)
-# plt.ylim(0,1200)
-# ax.grid(True, which="both", ls="--", alpha=0.5)
-# ax.legend(loc='upper center')
-# plt.show()
 
 #%% Find the Be Window scales
 import numpy as np

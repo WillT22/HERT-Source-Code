@@ -2,42 +2,41 @@
 % Last modified: 5/5/2026
 % Added Weibull SEP Spectra
 close all
-cd 'C:\Users\wzt0020\Box\HERT_Box\Inverse Problem\FS_figures'
+cd 'C:\Users\wzt0020\Box\My_Box\Fall 26\AGU26'
 %warning('off','last')
 
 %% Inputs
 % Initialize Variables
 r_source = 8.5;
 parttype = 0; % 0 = electron, 1 = proton
-geo_EC = readmatrix('D:\HERT_Drive\Matlab Main\Result\Electron_FS\electron_FS_31000_v2_GFbyEC.txt');
-geo_EC = geo_EC(:,2:end)';
-%geo_EC = readmatrix('C:\Users\William Teague\Box\HERT_Box\Matlab Main\Result\geometric_factor_EC.txt');
-% Finds energy edges and midpoints based off of bins
-if parttype == 0
-    bins = 400;
-    energy_min = 0.01;
-    energy_max = 10;
-    energy_edges = logspace(log10(energy_min),log10(energy_max),bins+1);
-    energy_edges(end) = energy_max + 0.01;
-elseif parttype == 1
-    bins = 400;
-    energy_min = 10;
-    energy_max = 1000;
-    energy_edges = logspace(log10(energy_min),log10(energy_max),bins+1);
-end
+%mat_path = 'C:\Users\wzt0020\Box\HERT_Box\Sr90 Testing\HERT SR90 Test2_LASP\HERTBe_Results_1000.mat';
+mat_path = 'C:\Users\wzt0020\Box\HERT_Box\Matlab Main\Results\Electron_FS\electron_FS_31000_v2_noback_peakBowTie.mat';
+mat_data = load(mat_path, 'energy_edges', 'energy_midpoints', 'energy_channels', 'E_eff', 'geo_EC');
 
-energy_midpoints = (energy_edges(2:end) + energy_edges(1:end-1))/2;
-dt = 1;
+% Extract vectors
+energy_edges     = squeeze(mat_data.energy_edges);
+energy_midpoints = squeeze(mat_data.energy_midpoints);
+energy_channels  = squeeze(mat_data.energy_channels);
+E_eff            = squeeze(mat_data.E_eff);
 
-energy_channels = readmatrix('D:\HERT_Drive\Matlab Main\Result\channel_select\electron_channels_v2.txt');
+% Extract geometric factor (MATLAB arrays are already at least 2D)
+geo_EC = mat_data.geo_EC;%./0.02;
+geo_EC(isnan(geo_EC)) = 0;
+
+% Sum down columns (Python axis=0 corresponds to dimension 1 in MATLAB)
+total_geo_EC = sum(geo_EC, 1);
+
+bins = size(total_geo_EC, 2);
 bin_width = diff(energy_edges);
-%energy_channels = readmatrix('C:\Users\William Teague\Box\HERT_Box\Matlab Main\Result\channel_select\electron_channels_v1.txt');
+
+clear mat_data; % Clean up memory
 
 %% Creating Test Fluxes %%
 % --- Select Flux Model Here ---
-% Options: 'Main1', 'Linear', 'Exponential', 'BOT1', 'BOT2', 'Power Law', 'Gaussian'
-flux_model = 'Power Law'; 
+% Options: 'Main1', 'Linear', 'Exponential', 'BOT1', 'BOT2', 'Power Law', 'Gaussian', 'Import'
+flux_model = 'Import'; 
 rng(42);
+dt = 1;
 %rng('shuffle');
 
 % --- Flux Calculation Tree ---
@@ -81,22 +80,59 @@ switch flux_model
         flux = (1/0.000001) .* exp(-(log(energy_midpoints) - log(2)).^2 ./ (2*0.004));
         sigma_m = 2000;
         delta = 50;    
+    case 'Import'
+        USE_CTRL = false;
+        
+        % Load .mat files
+        mat_ctrl = load('C:\Users\wzt0020\Box\HERT_Box\Sr90 Testing\HERT SR90 Test2_LASP\HERTSR90Test2_CTRL.mat');
+        % mat = load('C:\Users\wzt0020\Box\HERT_Box\Sr90 Testing\HERT SR90 Test2_LASP\HERTSR90Test2.mat');
+        mat = load('C:\Users\wzt0020\Box\HERT_Box\Sr90 Testing\HERT SR90 Test2_LASP\HERT_SR90_No_RejectChan.mat');
+        
+        % Flatten to 130x1 double column vectors (double avoids integer math errors)
+        counts_ctrl = double(mat_ctrl.SummedBinCounts(:));
+        counts_raw  = double(mat.SummedBinCounts(:));
+        
+        % Extract duration, 41 energy channels, and 8 detector counts (bins 121–128)
+        dt = counts_raw(end);
+        test_EC_counts_raw       = counts_raw(1:41);
+        test_detector_counts_raw = counts_raw(end-9:end-2);
+        
+        if USE_CTRL
+            duration_ctrl             = counts_ctrl(end);
+            test_EC_counts_ctrl       = counts_ctrl(1:41);
+            test_detector_counts_ctrl = counts_ctrl(end-9:end-2);
+            
+            % Subtract background counts (scaled if control duration differs)
+            hits_whole_EC = max(test_EC_counts_raw - test_EC_counts_ctrl * (dt / duration_ctrl), 0);
+            test_detector_countrate = max((test_detector_counts_raw / dt) - (test_detector_counts_ctrl / duration_ctrl), 0);
+        else
+            hits_whole_EC = test_EC_counts_raw;
+            test_detector_countrate = test_detector_counts_raw / dt;
+        end
+        
+        fprintf('Total count rate for test: %.4f #/s (dt = %.1f s)\n', test_detector_countrate(1), dt);
+        
+        % Real data already contains Poisson noise
+        hits_whole_EC_mod = hits_whole_EC;
+        
+        % Set inversion parameters for imported data
+        sigma_m = 100;
+        delta = 2;
     otherwise
         error('Invalid flux model selected. Check your spelling in the flux_model variable.');
 end
 
-hits_whole_EC = sum(geo_EC * (flux' .* bin_width'),2)*dt; 
-% add poisson noise to counts
-poisson_err = sqrt(hits_whole_EC);
-random_scatter = randn(size(hits_whole_EC));
-hits_whole_EC_mod = hits_whole_EC + (poisson_err .* random_scatter);
-idx_valid = hits_whole_EC_mod>=1;
-hits_whole_EC_red = hits_whole_EC_mod(idx_valid);
-hits_whole_EC_red = round(hits_whole_EC_red);
+% --- Generate Synthetic Counts & Add Poisson Noise (Model Cases Only) ---
+if ~strcmp(flux_model, 'Import')
+    hits_whole_EC = sum(geo_EC * (flux' .* bin_width'), 2) * dt; 
+    poisson_err = sqrt(hits_whole_EC);
+    random_scatter = randn(size(hits_whole_EC));
+    hits_whole_EC_mod = hits_whole_EC + (poisson_err .* random_scatter);
+end
 
-% One Count %
-%hits_whole_EC= ones(size(geo_EC,1),1);
-%
+% --- Filter Valid Channels (Shared by Both Model and Import Cases) ---
+idx_valid = hits_whole_EC_mod >= 1;
+hits_whole_EC_red = round(hits_whole_EC_mod(idx_valid));
 
 %% Generate Weibull Flux Spectra from Python Export
 %{
@@ -162,7 +198,6 @@ bounds = energy_midpoints<energy_edges(end);
 energy_midpoints_red = energy_midpoints(bounds);
 geo_EC_red = geo_EC(hits_whole_EC_red>=1,bounds);
 bin_width_red = bin_width(bounds);
-flux = flux(bounds);
 energy_max = max(energy_midpoints_red);
 %bound_plot = energy_midpoints_red >= 0.5 & energy_midpoints_red<=7;
 %indices = find(bound_plot);
@@ -310,7 +345,7 @@ ax = axes(f);
 hold(ax, 'on');
 
 % 1. Plot simulated flux
-p1 = plot(ax, energy_midpoints_red, flux, 'LineWidth', 2, 'Color', 'black', 'DisplayName', 'Theoretical Flux');
+% p1 = plot(ax, energy_midpoints_red, flux, 'LineWidth', 2, 'Color', 'black', 'DisplayName', 'Theoretical Flux');
 
 % 2. Plot Bowtie points and error
 ypos = j_nom_err;
@@ -330,7 +365,7 @@ plot(ax, energy_midpoints_red, flux_lsqr + jsig, 'r--', 'LineWidth', 1.5, 'Handl
 plot(ax, energy_midpoints_red, flux_lsqr - jsig, 'r--', 'LineWidth', 1.5, 'HandleVisibility', 'off');
 
 % Apply Legend
-legend(ax, [p1, p2, p3], 'Location', 'southwest', 'FontSize', textsize - 2);
+legend(ax, 'Location', 'southwest', 'FontSize', textsize - 2);
 
 % --- SHARED FORMATTING ---
 set(ax, 'FontSize', textsize, 'Layer', 'top');
@@ -358,13 +393,13 @@ switch flux_model
         % 3. Force the Y-ticks to only appear on even powers (10^0, 10^2, 10^4...)
         set(ax, 'YTick', 10.^(0:2:max_power));
     otherwise
-        xlim(ax, [0.5, 10]); 
-        ylim(ax, [10^0, max(flux_lsqr(energy_midpoints_red > 0.5) + jsig(energy_midpoints_red > 0.5)) * 2]);
+        xlim(ax, [0.5, 2.5]); 
+        %ylim(ax, [10^0, max(flux_lsqr(energy_midpoints_red > 0.5) + jsig(energy_midpoints_red > 0.5)) * 2]);
 end
 
 hold(ax, 'off');
 
-cd("C:\Users\wzt0020\Box\HERT_Box\Paper\Figures\GNLSM examples");
+cd("C:\Users\wzt0020\Box\My_Box\Fall 26\AGU26");
 
 % Determine File Name based on Selected Model
 switch flux_model
@@ -418,3 +453,30 @@ else
     fprintf("Reject Null Hypotheses (fit is poor) \n")
 end
 %}
+
+%% Export data for plotting
+EXPORT_BOOL = true;
+
+if EXPORT_BOOL
+    % Package p2 (Bowtie) and p3 (GNLSM Fit) data into column vectors
+    bowtie_E    = reshape(E_eff(idx_valid), [], 1);
+    bowtie_j    = reshape(j_nom(idx_valid), [], 1);
+    bowtie_yneg = reshape(yneg(idx_valid), [], 1);
+    bowtie_ypos = reshape(ypos(idx_valid), [], 1);
+    
+    gnlsm_E     = energy_midpoints_red(:);
+    gnlsm_flux  = flux_lsqr(:);
+    gnlsm_jsig  = jsig(:);  % Included in case you want the +/- 1-sigma dashed lines
+    
+    export_dir = "C:\Users\wzt0020\Box\My_Box\Fall 26\AGU26";
+    if ~exist(export_dir, 'dir')
+        mkdir(export_dir);
+    end
+    
+    export_path = fullfile(export_dir, append(string(base_filename), "_plot_data.mat"));
+    
+    save(export_path, 'bowtie_E', 'bowtie_j', 'bowtie_yneg', 'bowtie_ypos', ...
+                      'gnlsm_E', 'gnlsm_flux', 'gnlsm_jsig', '-v7');
+
+    fprintf('Exported plot data to:\n%s\n', export_path);
+end
