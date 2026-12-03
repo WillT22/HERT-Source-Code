@@ -159,11 +159,11 @@ if USE_CTRL:
     test_detector_countrate_error = np.sqrt(test_detector_counts_raw_error**2 + test_detector_counts_ctrl_error**2) / dt
 else:
     test_EC_countrate = test_EC_countrate_raw
-    test_EC_countrate = test_EC_countrate / np.sum(test_EC_countrate)
+    #test_EC_countrate = test_EC_countrate / np.sum(test_EC_countrate)
     test_EC_countrate_error = test_EC_countrate_raw_error
 
     test_detector_countrate = test_detector_countrate_raw
-    test_detector_countrate = test_detector_countrate / test_detector_countrate[0]
+    #test_detector_countrate = test_detector_countrate / test_detector_countrate[0]
     test_detector_countrate_error = test_detector_countrate_raw_error
 
 print('Total count rate for test:', test_detector_countrate[0])
@@ -337,43 +337,115 @@ LASP_spectrum['Y90_flux_interp'] = np.interp(
     right=0.0
 )
 
-#%% Combined Sr-90 / Y-90 Theory & LASP Beta Decay PDFs
-fig, ax = plt.subplots(figsize=(16, 4.5), layout='constrained')
+#%% Combined Sr-90 / Y-90 PDFs with Toggleable Bowtie & GNLSM Overlays
+mat_path = r"C:\Users\wzt0020\Box\My_Box\Fall 26\AGU26\custom_flux_model_export_plot_data.mat"
+data = loadmat(mat_path)
+
+# p2: Bowtie Analysis
+bowtie_E    = data['bowtie_E'].ravel()
+bowtie_j    = data['bowtie_j'].ravel()
+bowtie_yneg = data['bowtie_yneg'].ravel()
+bowtie_ypos = data['bowtie_ypos'].ravel()
+
+# p3: GNLSM Fit
+gnlsm_E     = data['gnlsm_E'].ravel()
+gnlsm_flux  = data['gnlsm_flux'].ravel()
+gnlsm_jsig  = data['gnlsm_jsig'].ravel()
+
+del data
+
+SHOW_BOWTIE      = True
+SHOW_GNLSM       = True
+NORMALIZE_TO_PDF = True   # Scales imported flux arrays to match the PDF y-axis
+
+fig, ax = plt.subplots(figsize=(16, 4.5), layout='constrained') # 13,5 for beta decay PDFs, 
 
 # Put thicker solid curves underneath and thinner/dashed curves on top
-ax.plot(
-    Beta_theory['KE'], Beta_theory['Sr90_normalized'],
-    linewidth=4, alpha=0.85, linestyle=':', color='C9', zorder=2, label=r'Sr$^{90}$ (Theory)'
-)
-ax.plot(
-    Beta_theory['KE'], Beta_theory['Y90_normalized'],
-    linewidth=4, alpha=0.85, linestyle=':', color='C4', zorder=2, label=r'Y$^{90}$ (Theory)'
-)
+# ax.plot(
+#     Beta_theory['KE'], Beta_theory['Sr90_normalized'],
+#     linewidth=4, alpha=0.85, linestyle=':', color='C9', zorder=2, label=r'Sr$^{90}$ (Theory)'
+# )
+# ax.plot(
+#     Beta_theory['KE'], Beta_theory['Y90_normalized'],
+#     linewidth=4, alpha=0.85, linestyle=':', color='C4', zorder=2, label=r'Y$^{90}$ (Theory)'
+# )
 ax.plot(
     Beta_theory['KE'], Beta_theory['combined_normalized'],
-    linewidth=5.5, alpha=0.9, color='C1', zorder=3, label=r'Combined (Theory)'
+    linewidth=5.5, alpha=0.9, color='C1', zorder=3, label=f'Sr-90/Y-90 \nBeta-Decay Theory'
 )
 ax.plot(
     energy_midpoints, LASP_spectrum['combined_flux_interp'],
     linewidth=5.5, alpha=0.9, linestyle='-.', color='C2', zorder=4, label='Measured Reference'
 )
 
-# Vertical reference lines for mean beta energies
-ax.axvline(
-    x=0.196, color='C9', linestyle='--', linewidth=2.5, alpha=0.7, zorder=1,
-    label=r'Sr$^{90}$ Mean: 0.196 MeV'
-)
-ax.axvline(
-    x=0.933, color='C4', linestyle='--', linewidth=2.5, alpha=0.7, zorder=1,
-    label=r'Y$^{90}$ Mean: 0.933 MeV'
-)
+# Compute shared normalization factor if scaling flux inversions to PDF units
+norm_factor = integrate.trapezoid(gnlsm_flux, gnlsm_E) if NORMALIZE_TO_PDF else 1.0
 
-ax.set_xlim(0, 2.35)
+# Optional: GNLSM Fit (Crimson line + translucent 1-sigma confidence band)
+if SHOW_GNLSM:
+    g_flux = gnlsm_flux / norm_factor
+    g_sig  = gnlsm_jsig / norm_factor
+    g_low  = np.maximum(g_flux - g_sig, 1e-5)  # Prevent log-scale underflow
+
+    ax.plot(
+        gnlsm_E, g_flux,
+        color='#D62728', linewidth=2.5, linestyle='-', zorder=6, label='GNLSM Reconstruction'
+    )
+    ax.fill_between(
+        gnlsm_E, g_low, g_flux + g_sig,
+        color='#D62728', alpha=0.18, zorder=5, label=f'GNLSM Reconstruction \n Error'
+    )
+
+# Optional: Bowtie Analysis (Discrete black-edged navy diamonds with error bars)
+if SHOW_BOWTIE:
+    b_j    = bowtie_j / norm_factor
+    b_yneg = bowtie_yneg / norm_factor
+    b_ypos = bowtie_ypos / norm_factor
+
+    ax.errorbar(
+        bowtie_E, b_j, yerr=[b_yneg, b_ypos],
+        fmt='D', color='#003366', markerfacecolor='white',
+        markeredgecolor='#003366', markeredgewidth=1.8, markersize=6.5,
+        ecolor='black', elinewidth=1.6, capsize=4, capthick=1.6,
+        zorder=7, label='Bowtie Reconstruction'
+    )
+
+# Vertical reference lines for mean beta energies
+# ax.axvline(
+#     x=0.196, color='C9', linestyle='--', linewidth=2.5, alpha=0.7, zorder=1,
+#     label=r'Sr$^{90}$ Mean: 0.196 MeV'
+# )
+# ax.axvline(
+#     x=0.933, color='C4', linestyle='--', linewidth=2.5, alpha=0.7, zorder=1,
+#     label=r'Y$^{90}$ Mean: 0.933 MeV'
+# )
+
+ax.set_xlim(0.5, 2.5)
 ax.set_ylim(1e-3, 1e1)
+
+# Font size & put axes/grid layer on top of plotted lines
+ax.tick_params(axis='both', which='both')
+ax.set_axisbelow(False)
+
+# Log-log scaling
+#ax.set_xscale('log')
 ax.set_yscale('log')
+
+# Custom x-ticks formatted as plain numbers (0.5, 1, 1.5, ...) instead of 10^x
+xticks = [0.5, 1, 1.5, 2, 2.5]
+ax.set_xticks(xticks)
+ax.xaxis.set_major_formatter(ticker.ScalarFormatter())
+ax.xaxis.set_minor_formatter(plt.NullFormatter())  # Prevents overlapping minor tick labels
+
+# Major grid on both axes; minor grid off on y-axis
+ax.grid(True, which='major', axis='both')
+ax.grid(True, which='minor', axis='x')
+ax.grid(False, which='minor', axis='y')
+
+
 ax.set_xlabel("Kinetic Energy (MeV)")
 ax.set_ylabel(r"Probability Density ($\mathrm{MeV}^{-1}$)", labelpad=6)
-ax.set_title(r"Beta Decay Probability Density Functions of Sr$^{90}$ and Y$^{90}$", pad=12)
+ax.set_title(r"Beta Decay Probability Density Functions of Sr$^{90}$ and Y$^{90}$", pad=20)
 ax.grid(True, which='both', linestyle='--', alpha=0.4)
 
 ax.legend(loc='center left', bbox_to_anchor=(1.01, 0.5), frameon=True)
@@ -387,7 +459,7 @@ LASP_rate_EC = np.zeros(channel_efficiency_LASP.shape[0])
 for channel in range(channel_efficiency_LASP.shape[0]):
     LASP_rate_EC[channel] = np.sum(channel_efficiency_LASP[channel,:]*Beta_theory['combined_normalized']*bin_width)
 
-Beta_scale_factor = 1 # REPTile: 900, REPTile-2: 100/5000, DART Up: 340, DART down: 246, MEET: 400, REPTile-3 = 255
+Beta_scale_factor = 765 # REPTile: 900, REPTile-2: 100/5000, DART Up: 340, DART down: 246, MEET: 400, REPTile-3 = 255
 print(f"Beta Decay Theory Scale Factor: {int(Beta_scale_factor)}")
 Beta_theory['Sr90_today'] = Beta_theory['Sr90_normalized'] * Beta_scale_factor
 Beta_theory['Y90_today'] = Beta_theory['Y90_normalized'] * Beta_scale_factor
@@ -431,7 +503,7 @@ for channel in range(channel_efficiency_LASP.shape[0]):
 
 # normalize to total counts
 total_counts = np.sum(LASP_count_rate_EC)
-LASP_count_rate_EC /= total_counts
+#LASP_count_rate_EC /= total_counts
 
 print(f"Total Count Rate: {int(np.ceil(np.sum(LASP_count_rate_EC)))} #/s")
 
@@ -452,7 +524,7 @@ ax1.bar(
     channels - width / 2, 
     channel_countrate, 
     width=width,
-    #yerr=channel_countrate_error, 
+    yerr=channel_countrate_error, 
     color='C2', 
     edgecolor='black',
     linewidth=1.0,
@@ -470,7 +542,7 @@ ax1.bar(
     channels + width / 2, 
     test_EC_countrate, 
     width=width,
-    #yerr=test_EC_countrate_error, 
+    yerr=test_EC_countrate_error, 
     color='C3', 
     edgecolor='black',
     linewidth=1.0,
@@ -486,11 +558,12 @@ ax1.bar(
 # Configure Bottom Axis & Log Scaling
 ax1.set_xlabel('Channel Number')
 ax1.set_ylabel('Normalized Counts',labelpad=12)
+#ax1.set_ylabel('Count Rate (counts/s)',labelpad=12)
 #ax1.set_yscale('log')
 ax1.set_ylim(0, None)
 ax1.set_xticks(channels)
 ax1.set_xlim(0.3, last_channel + 0.7)
-ax1.tick_params(axis='y', labelleft=False, left=False)  # hides labels and tick marks
+#ax1.tick_params(axis='y', labelleft=False, left=False)  # hides labels and tick marks
 ax1.grid(True, which="major", ls="--", alpha=0.5)
 
 # 3. Create Twinned Axis for Effective Energies (Top)
@@ -569,7 +642,7 @@ detector_countrate = np.array([
     raw_detector_countrate[6] + raw_detector_countrate[7], # Detectors 7 & 8 combined
     raw_detector_countrate[8]                           # Detector 9
 ]) * inst_scale_factor
-detector_countrate /= detector_countrate[0]  # Normalize to D1
+#detector_countrate /= detector_countrate[0]  # Normalize to D1
 
 detector_counts = detector_countrate * dt
 detector_counts_error = np.sqrt(detector_counts)
@@ -750,3 +823,5 @@ Be_window_scale = {
 print("\n--- Be Window Scale (Relative to Be05) ---")
 for name, scale in Be_window_scale.items():
     print(f"  {name} Scale: {scale:.4f}")
+
+# %%
